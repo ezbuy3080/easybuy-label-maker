@@ -94,9 +94,9 @@
     {
       "id": "name_value",
       "content": "{상품명}",
-      "x": 7.9,
+      "x": 12.3,
       "y": 20.17,
-      "w": 26.1,
+      "w": 21.7,
       "h": 11.7,
       "font": "NanumBarunGothic Bold",
       "size_pt": 8,
@@ -115,7 +115,7 @@
       "y_gap": 0.0,
       "name": "상품명",
       "type": "text",
-      "first_line_indent": 4.4
+      "first_line_indent": 0.0
     },
     {
       "id": "code_label",
