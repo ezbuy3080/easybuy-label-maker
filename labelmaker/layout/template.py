@@ -89,6 +89,33 @@ class ImageElement:
         return set()
 
 
+SHAPES = ("rect", "rounded", "arch", "ellipse", "line")
+SHAPE_ROLES = ("print", "cut", "guide")  # 인쇄 | 재단선(CutContour, 인쇄 안 함) | 화면 안내선(출력 안 함)
+
+
+@dataclass
+class ShapeElement:
+    """도형: 택 외곽선, 끈 구멍, 테두리, 구분선 등. 데이터 필드를 쓰지 않는다."""
+    id: str
+    shape: str = "rect"  # rect | rounded | arch(위가 둥근 택) | ellipse | line
+    x: float = 0.0
+    y: float = 0.0
+    w: float = 10.0
+    h: float = 10.0
+    radius: float = 2.0  # rounded: 모서리 반지름, arch: 위쪽 반지름(0이면 폭의 절반 = 반원)
+    stroke: str = "#000000"  # 빈 값이면 선 없음
+    stroke_width: float = 0.2  # mm
+    fill: str = ""  # 빈 값이면 채우지 않음
+    role: str = "print"
+    visible: bool = True
+    locked: bool = False
+    name: str = "도형"
+    type: str = "shape"
+
+    def fields_used(self) -> set[str]:
+        return set()
+
+
 @dataclass
 class Template:
     name: str
@@ -134,7 +161,7 @@ class Template:
         elems = []
         for e in d.pop("elements", []):
             t = e.get("type", "text")
-            klass = {"text": TextElement, "barcode": BarcodeElement, "image": ImageElement}[t]
+            klass = {"text": TextElement, "barcode": BarcodeElement, "image": ImageElement, "shape": ShapeElement}[t]
             allowed = {f.name for f in dc_fields(klass)}
             elems.append(klass(**{k: v for k, v in e.items() if k in allowed}))
         allowed = {f.name for f in dc_fields(cls)}

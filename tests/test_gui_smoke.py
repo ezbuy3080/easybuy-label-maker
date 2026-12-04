@@ -39,6 +39,17 @@ def test_main_window_flow(app, tmp_path):
     assert ed.template.element("size").y == pytest.approx(y0 + 1)
     ed.undo.undo()
     assert ed.template.element("size").y == pytest.approx(y0)
+    # 도형 추가(사각형·둥근·택 외곽·원·선) → 속성 패널 → 실행 취소
+    n0 = len(ed.template.elements)
+    for shape in ("rect", "rounded", "arch", "ellipse", "line"):
+        ed.add_shape(shape)
+        ed.canvas.select([ed.template.elements[-1].id])
+        ed._build_props()
+    assert len(ed.template.elements) == n0 + 5
+    assert ed.template.elements[-3].role == "cut"  # 택 외곽선은 재단선
+    for _ in range(5):
+        ed.undo.undo()
+    assert len(ed.template.elements) == n0
     # 기본 템플릿 보호: 저장은 새 이름 저장으로 유도, 직접 저장 시 예외
     from labelmaker.layout.template import TemplateStoreError
     with pytest.raises(TemplateStoreError):

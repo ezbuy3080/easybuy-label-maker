@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from ..layout.engine import BarItem, DisplayList, ImageItem, PathItem, RectItem
+from ..layout.engine import BarItem, DisplayList, ImageItem, PathItem, RectItem, ShapeItem
 
 
 def _ensure_app():
@@ -37,8 +37,9 @@ def build_path(it: PathItem, scale: float = 1.0, ox: float = 0.0, oy: float = 0.
     return p
 
 
-def paint(painter, dl: DisplayList, scale: float, pixel_snap_bars: bool = False) -> None:
-    """painter 좌표계(px)에 scale(px/mm)로 그린다. pixel_snap_bars: 막대 경계를 픽셀에 맞춤(PNG)."""
+def paint(painter, dl: DisplayList, scale: float, pixel_snap_bars: bool = False, screen: bool = False) -> None:
+    """painter 좌표계(px)에 scale(px/mm)로 그린다. pixel_snap_bars: 막대 경계를 픽셀에 맞춤(PNG).
+    screen: 편집기 화면이면 재단선·안내선도 표시. PNG 파일에는 재단선·안내선을 넣지 않는다."""
     from PySide6.QtCore import QRectF, Qt
     from PySide6.QtGui import QBrush, QColor, QImage, QPen
 
@@ -63,6 +64,22 @@ def paint(painter, dl: DisplayList, scale: float, pixel_snap_bars: bool = False)
             painter.setPen(Qt.NoPen)
             painter.setBrush(QBrush(QColor(it.color)))
             painter.drawPath(build_path(it, scale))
+        elif isinstance(it, ShapeItem):
+            if it.role in ("cut", "guide") and not screen:
+                continue
+            path = build_path(PathItem(it.ops), scale)
+            if it.role == "cut":
+                pen = QPen(QColor("#EC008C"), 0)  # 화면 1px 마젠타
+                painter.setPen(pen)
+                painter.setBrush(Qt.NoBrush)
+            elif it.role == "guide":
+                pen = QPen(QColor("#1E88E5"), 0, Qt.DashLine)
+                painter.setPen(pen)
+                painter.setBrush(Qt.NoBrush)
+            else:
+                painter.setPen(QPen(QColor(it.stroke), it.stroke_width * scale) if it.stroke else Qt.NoPen)
+                painter.setBrush(QBrush(QColor(it.fill)) if it.fill else Qt.NoBrush)
+            painter.drawPath(path)
         elif isinstance(it, ImageItem):
             img = QImage(it.path)
             if not img.isNull():

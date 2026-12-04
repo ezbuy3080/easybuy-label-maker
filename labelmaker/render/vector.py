@@ -7,9 +7,16 @@ from __future__ import annotations
 import datetime as _dt
 from pathlib import Path
 
-from ..layout.engine import BarItem, DisplayList, ImageItem, PathItem, RectItem
+from ..layout.engine import BarItem, DisplayList, ImageItem, PathItem, RectItem, ShapeItem
 
 MM_TO_PT = 72.0 / 25.4
+CUT_SPOT = "CutContour"  # 재단선 별색 이름(커팅 플로터·인쇄소에서 흔히 쓰는 이름)
+CUT_PREVIEW_RGB = "#EC008C"  # 화면·SVG 표시용 마젠타
+CUT_LINE_MM = 0.1
+
+
+def _svg_d(ops) -> str:
+    return "".join("Z" if op[0] == "Z" else op[0] + " ".join(_f(v) for v in op[1:]) for op in ops)
 
 
 def _f(v: float) -> str:
@@ -49,6 +56,15 @@ def to_svg(dl: DisplayList, title: str = "") -> str:
                 else:
                     d.append(op[0] + " ".join(_f(v) for v in op[1:]))
             out.append(f'<path d="{"".join(d)}" fill="{it.color}" fill-rule="nonzero"/>')
+        elif isinstance(it, ShapeItem):
+            if it.role == "guide":
+                continue
+            if it.role == "cut":
+                out.append(f'<g id="{CUT_SPOT}"><path d="{_svg_d(it.ops)}" fill="none" stroke="{CUT_PREVIEW_RGB}" '
+                           f'stroke-width="{_f(CUT_LINE_MM)}"/></g>')
+            else:
+                stroke = f' stroke="{it.stroke}" stroke-width="{_f(it.stroke_width)}"' if it.stroke else ""
+                out.append(f'<path d="{_svg_d(it.ops)}" fill="{it.fill or "none"}"{stroke}/>')
         elif isinstance(it, ImageItem):
             import base64
             data = base64.b64encode(Path(it.path).read_bytes()).decode()
@@ -100,6 +116,33 @@ def draw_on_reportlab(c, dl: DisplayList, ox_pt: float = 0.0, oy_pt: float = 0.0
                 elif op[0] == "Z":
                     p.close()
             c.drawPath(p, fill=1, stroke=0, fillMode=0)  # 0 = nonzero winding
+        elif isinstance(it, ShapeItem):
+            if it.role == "guide":
+                continue
+            p = c.beginPath()
+            for op in it.ops:
+                if op[0] == "M":
+                    p.moveTo(X(op[1]), Y(op[2]))
+                elif op[0] == "L":
+                    p.lineTo(X(op[1]), Y(op[2]))
+                elif op[0] == "C":
+                    p.curveTo(X(op[1]), Y(op[2]), X(op[3]), Y(op[4]), X(op[5]), Y(op[6]))
+                elif op[0] == "Z":
+                    p.close()
+            if it.role == "cut":
+                from reportlab.lib.colors import CMYKColorSep
+                c.saveState()
+                c.setStrokeColor(CMYKColorSep(0, 1, 0, 0, spotName=CUT_SPOT, density=1))
+                c.setLineWidth(CUT_LINE_MM * MM_TO_PT)
+                c.drawPath(p, fill=0, stroke=1)
+                c.restoreState()
+            else:
+                if it.fill:
+                    c.setFillColorRGB(*_hex_to_rgb(it.fill))
+                if it.stroke:
+                    c.setStrokeColorRGB(*_hex_to_rgb(it.stroke))
+                    c.setLineWidth(it.stroke_width * MM_TO_PT)
+                c.drawPath(p, fill=1 if it.fill else 0, stroke=1 if it.stroke else 0, fillMode=0)
         elif isinstance(it, ImageItem):
             c.drawImage(it.path, X(it.x), Y(it.y + it.h), it.w * MM_TO_PT, it.h * MM_TO_PT,
                         preserveAspectRatio=True, mask="auto")
@@ -165,6 +208,20 @@ def to_eps(dl: DisplayList, title: str = "") -> str:
             if line:
                 body.append(" ".join(line))
             body.append("fill")
+        elif isinstance(it, ShapeItem):
+            if it.role == "guide":
+                continue
+            path = " ".join("h" if op[0] == "Z" else " ".join(_f(v) for v in op[1:]) + " " + op[0].lower() for op in it.ops)
+            if it.role == "cut":
+                body.append(f"gsave [/Separation /{CUT_SPOT} /DeviceCMYK {{0 exch 0 0}}] setcolorspace 1 setcolor")
+                body.append(f"{_f(CUT_LINE_MM)} setlinewidth newpath {path} stroke grestore")
+            else:
+                if it.fill:
+                    body.append("%s %s %s setrgbcolor" % tuple(_f(v) for v in _hex_to_rgb(it.fill)))
+                    body.append(f"newpath {path} fill")
+                if it.stroke:
+                    body.append("%s %s %s setrgbcolor" % tuple(_f(v) for v in _hex_to_rgb(it.stroke)))
+                    body.append(f"{_f(it.stroke_width)} setlinewidth newpath {path} stroke")
         elif isinstance(it, ImageItem):
             body.append("% 이미지 요소는 EPS 출력에서 지원 예정(현재 생략)")
     tail = ["grestore", "showpage", "%%Trailer", "%%EOF"]

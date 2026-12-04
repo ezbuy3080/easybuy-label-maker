@@ -39,7 +39,7 @@ class LabelItem(QGraphicsItem):
         if not self.dl:
             return
         painter.setRenderHint(QPainter.Antialiasing, True)
-        paint(painter, self.dl, 1.0)
+        paint(painter, self.dl, 1.0, screen=True)
 
 
 class HandleItem(QGraphicsRectItem):

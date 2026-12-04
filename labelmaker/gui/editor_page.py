@@ -15,12 +15,16 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog
 from ..barcode import ean13
 from ..layout import fonts
 from ..layout.engine import render_label
-from ..layout.template import BarcodeElement, ImageElement, Template, TemplateStoreError, TextElement
+from ..layout.template import BarcodeElement, ImageElement, ShapeElement, Template, TemplateStoreError, TextElement
 from .canvas import Canvas, Ruler
 from .state import KIND_LABEL, AppState
 
 FIELD_TOKENS = ["{상품명}", "{상품코드}", "{한글색상}", "{영문색상}", "{사이즈}", "{판매가격}", "{바코드번호}",
                 "({상품코드})", "({영문색상})", "{영문색상}({한글색상})", "{판매가격}원"]
+SHAPE_LABELS = [("사각형", "rect"), ("둥근 사각형", "rounded"), ("위가 둥근 택 모양", "arch"),
+                ("원·타원", "ellipse"), ("선", "line")]
+ROLE_LABELS = [("인쇄함", "print"), ("재단선(CutContour, 인쇄 안 함)", "cut"), ("화면 안내선(파일에 안 나감)", "guide")]
+
 ALIGN = [("왼쪽", "left"), ("가운데", "center"), ("오른쪽", "right"), ("균등 배분", "distribute")]
 VALIGN = [("위", "top"), ("가운데", "middle"), ("아래", "bottom")]
 PREVIEW_VALUES = {"sticker": {"상품명": "여성 엘로아 소로나 반바지", "상품코드": "W8SS02", "한글색상": "웜그레이",
@@ -125,13 +129,18 @@ class EditorPage(QWidget):
         self.field_add.activated.connect(self._add_field)
         b_img = QPushButton("이미지·로고")
         b_img.clicked.connect(self.add_image)
+        self.shape_add = QComboBox()
+        self.shape_add.addItem("도형 추가…")
+        for lbl, v in SHAPE_LABELS:
+            self.shape_add.addItem(lbl, v)
+        self.shape_add.activated.connect(self._add_shape)
         b_dup = QPushButton("복제")
         b_dup.clicked.connect(self.duplicate)
         b_del = QPushButton("삭제")
         b_del.clicked.connect(self.delete_selected)
         b_lock = QPushButton("잠금/해제")
         b_lock.clicked.connect(self.toggle_lock)
-        for i, w in enumerate((b_text, self.field_add, b_img, b_dup, b_del, b_lock)):
+        for i, w in enumerate((b_text, self.field_add, b_img, self.shape_add, b_dup, b_del, b_lock)):
             grid.addWidget(w, i // 2, i % 2)
         ll.addLayout(grid)
         al = QGroupBox("정렬(여러 개 선택 시 서로, 하나면 라벨 기준)")
@@ -295,7 +304,12 @@ class EditorPage(QWidget):
         self.elem_list.blockSignals(True)
         self.elem_list.clear()
         for e in self.template.elements:
-            text = getattr(e, "content", "") if e.type != "image" else Path(e.path).name
+            if e.type == "image":
+                text = Path(e.path).name
+            elif e.type == "shape":
+                text = dict((v, k) for k, v in SHAPE_LABELS).get(e.shape, e.shape)
+            else:
+                text = getattr(e, "content", "")
             it = QListWidgetItem(f"{'🔒 ' if e.locked else ''}{e.name or e.id} · {text}")
             it.setData(Qt.UserRole, e.id)
             it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
@@ -385,6 +399,26 @@ class EditorPage(QWidget):
         if f:
             e = ImageElement(self._new_id("image"), f, 2, 2, 10, 10)
             self._change("이미지 추가", lambda: self.template.elements.append(e))
+
+    def _add_shape(self, i: int):
+        if i > 0:
+            self.add_shape(self.shape_add.itemData(i))
+        self.shape_add.setCurrentIndex(0)
+
+    def add_shape(self, shape: str):
+        t = self.template
+        if shape == "arch":  # 택 전체 외곽선(재단선)
+            e = ShapeElement(self._new_id("shape"), "arch", 0, 0, t.width_mm, t.height_mm, radius=0,
+                             role="cut", name="택 외곽선")
+        elif shape == "ellipse":
+            e = ShapeElement(self._new_id("shape"), "ellipse", t.width_mm / 2 - 1.25, 4, 2.5, 2.5,
+                             role="cut", name="구멍")
+        elif shape == "line":
+            e = ShapeElement(self._new_id("shape"), "line", 2, 2, min(20, t.width_mm - 4), 0, name="선")
+        else:
+            e = ShapeElement(self._new_id("shape"), shape, 2, 2, 10, 6, name="도형")
+        self._change("도형 추가", lambda: self.template.elements.append(e))
+        self.canvas.select([e.id])
 
     def duplicate(self):
         ids = self.canvas.selected_ids()
@@ -578,6 +612,30 @@ class EditorPage(QWidget):
                      ("h", "높이", self._spin(e.h, 0.5, 500, 0.1, 2, " mm")),
                      ("locked", "위치 잠금", QCheckBox())]
             rows[-1][2].setChecked(e.locked)
+        elif isinstance(e, ShapeElement):
+            sb = QComboBox()
+            for lbl, v in SHAPE_LABELS:
+                sb.addItem(lbl, v)
+            sb.setCurrentIndex([v for _, v in SHAPE_LABELS].index(e.shape) if e.shape in [v for _, v in SHAPE_LABELS] else 0)
+            rb = QComboBox()
+            for lbl, v in ROLE_LABELS:
+                rb.addItem(lbl, v)
+            rb.setCurrentIndex([v for _, v in ROLE_LABELS].index(e.role) if e.role in [v for _, v in ROLE_LABELS] else 0)
+            rows += [("shape", "모양", sb),
+                     ("role", "용도", rb),
+                     ("x", "X", self._spin(e.x, -50, 500, 0.1, 2, " mm")),
+                     ("y", "Y", self._spin(e.y, -50, 500, 0.1, 2, " mm")),
+                     ("w", "폭(선: 가로 길이)", self._spin(e.w, -500, 500, 0.1, 2, " mm")),
+                     ("h", "높이(선: 세로 길이)", self._spin(e.h, -500, 500, 0.1, 2, " mm")),
+                     ("radius", "모서리 반지름(택: 0=반원)", self._spin(e.radius, 0, 250, 0.1, 2, " mm")),
+                     ("stroke", "선 색(비우면 없음)", QLineEdit(e.stroke)),
+                     ("stroke_width", "선 굵기", self._spin(e.stroke_width, 0, 10, 0.05, 2, " mm")),
+                     ("fill", "채우기 색(비우면 없음)", QLineEdit(e.fill)),
+                     ("locked", "위치 잠금", QCheckBox())]
+            rows[-1][2].setChecked(e.locked)
+            info = QLabel("재단선은 별색 'CutContour' 0.1mm 선으로 PDF·EPS·SVG에 들어가고 인쇄되지 않습니다(PNG에는 넣지 않음).")
+            info.setWordWrap(True)
+            f.addRow(info)
         for attr, label, w in rows:
             f.addRow(label, w)
             self._connect(w, e.id, attr)

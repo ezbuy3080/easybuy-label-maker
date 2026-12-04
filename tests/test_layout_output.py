@@ -194,3 +194,62 @@ def test_tag_default_two_lines_tighten_then_shrink():
     assert not blocked.ok and any("넘침" in e for e in blocked.errors())
     short = render_label(load_builtin(TAG), dict(SAMPLE_VALUES, 상품명="투엘라 여성 반팔 티셔츠"))
     assert short.ok and short.layouts["name_value"].size_pt_used == 8  # 들어가면 그대로 8pt
+
+
+ARCH = "예시_아치형_상품택_EZBUY"
+ARCH_VALUES = dict(DESIGN_TAG, 상품명="여성 글로우웜 후드 반팔 패딩 자켓", 상품코드="W7WJ02", 한글색상="글로시블랙",
+                   영문색상="G/BLACK", 사이즈="30", 판매가격="198000")
+
+
+def test_shape_element_roundtrip_and_ops():
+    from labelmaker.layout.engine import shape_ops
+    from labelmaker.layout.template import ShapeElement
+    t = load_builtin(ARCH)
+    assert Template.from_json(t.to_json()).to_dict() == t.to_dict()
+    arch = t.element("outline")
+    assert isinstance(arch, ShapeElement) and arch.role == "cut"
+    ops = shape_ops(arch)
+    xs = [v for op in ops if op[0] != "Z" for v in op[1::2]]
+    ys = [v for op in ops if op[0] != "Z" for v in op[2::2]]
+    assert min(xs) == pytest.approx(0) and max(xs) == pytest.approx(35)
+    assert min(ys) == pytest.approx(0) and max(ys) == pytest.approx(105)
+    # 반원 꼭대기: 맨 위 점은 가운데(17.5, 0)
+    assert any(op[0] in "ML" and op[1] == pytest.approx(17.5) and op[2] == pytest.approx(0) for op in ops)
+
+
+def test_arch_template_renders_and_rereads(tmp_path):
+    from labelmaker.render.vector import to_eps, to_svg, write_pdf
+    dl = render_label(load_builtin(ARCH), ARCH_VALUES)
+    assert dl.ok, dl.errors()
+    assert reread.reread_displaylist(dl, 600).result == reread.PASS  # 재단선은 PNG/판독 이미지에 안 들어감
+    svg = to_svg(dl)
+    assert 'id="CutContour"' in svg
+    eps = to_eps(dl)
+    assert "/Separation /CutContour" in eps
+    write_pdf(dl, tmp_path / "a.pdf")
+    assert b"CutContour" in (tmp_path / "a.pdf").read_bytes()
+
+
+def test_filled_shape_over_barcode_is_blocked():
+    from labelmaker.layout.template import ShapeElement
+    t = load_builtin(TAG)
+    b = t.element("barcode")
+    t.elements.append(ShapeElement("box", "rect", b.x + 2, b.y + 2, 5, 5, fill="#FF0000", name="빨간 상자"))
+    dl = render_label(t, SAMPLE_VALUES)
+    assert any("겹칩니다" in e for e in dl.errors())
+    # 선만 있는 도형(외곽선)은 겹침 검사에서 제외, 라벨 밖이면 오류
+    t2 = load_builtin(TAG)
+    t2.elements.append(ShapeElement("frame", "rounded", 0.5, 0.5, 34, 69, radius=2, name="테두리"))
+    assert render_label(t2, SAMPLE_VALUES).ok
+    t2.element("frame").w = 40
+    assert any("라벨 밖" in e for e in render_label(t2, SAMPLE_VALUES).errors())
+
+
+def test_guide_shape_not_in_files():
+    from labelmaker.layout.template import ShapeElement
+    from labelmaker.render.vector import to_svg
+    t = load_builtin(TAG)
+    t.elements.append(ShapeElement("g", "rect", 2, 2, 5, 5, role="guide", name="안내선"))
+    dl = render_label(t, SAMPLE_VALUES)
+    assert dl.ok
+    assert to_svg(dl).count("<path") == to_svg(render_label(load_builtin(TAG), SAMPLE_VALUES)).count("<path")

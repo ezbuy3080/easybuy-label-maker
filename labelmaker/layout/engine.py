@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from ..barcode import ean13
 from ..data.products import format_price
 from .fonts import PT_TO_MM, FontNotFound, LoadedFont, get_font
-from .template import FIELD_RE, KNOWN_FIELDS, BarcodeElement, ImageElement, Template, TextElement
+from .template import FIELD_RE, KNOWN_FIELDS, BarcodeElement, ImageElement, ShapeElement, Template, TextElement
 
 EPS = 1e-6
 
@@ -81,6 +81,17 @@ class ImageItem:
     y: float
     w: float
     h: float
+    element_id: str = ""
+
+
+@dataclass
+class ShapeItem:
+    """도형(선/채움). role: print=인쇄, cut=재단선(별색 CutContour), guide=화면 안내선(파일에 출력 안 함)."""
+    ops: list[tuple]
+    fill: str = ""
+    stroke: str = ""
+    stroke_width: float = 0.0
+    role: str = "print"
     element_id: str = ""
 
 
@@ -368,6 +379,79 @@ def layout_image(el: ImageElement, dl: DisplayList) -> None:
     dl.items.append(ImageItem(el.path, el.x, el.y, el.w, el.h, el.id))
 
 
+# ---------------------------------------------------------------- 도형
+
+K_ARC = 0.5522847498
+
+
+def rrect_ops(x: float, y: float, w: float, h: float, rtl: float, rtr: float, rbr: float, rbl: float) -> list[tuple]:
+    """모서리마다 반지름이 다른 둥근 사각형(시계 방향, y 아래쪽)."""
+    lim = min(w, h) / 2
+    rtl, rtr, rbr, rbl = (max(0.0, min(r, lim)) for r in (rtl, rtr, rbr, rbl))
+    k = K_ARC
+    ops: list[tuple] = [("M", x + rtl, y), ("L", x + w - rtr, y)]
+    if rtr:
+        ops.append(("C", x + w - rtr + k * rtr, y, x + w, y + rtr - k * rtr, x + w, y + rtr))
+    ops.append(("L", x + w, y + h - rbr))
+    if rbr:
+        ops.append(("C", x + w, y + h - rbr + k * rbr, x + w - rbr + k * rbr, y + h, x + w - rbr, y + h))
+    ops.append(("L", x + rbl, y + h))
+    if rbl:
+        ops.append(("C", x + rbl - k * rbl, y + h, x, y + h - rbl + k * rbl, x, y + h - rbl))
+    ops.append(("L", x, y + rtl))
+    if rtl:
+        ops.append(("C", x, y + rtl - k * rtl, x + rtl - k * rtl, y, x + rtl, y))
+    ops.append(("Z",))
+    return ops
+
+
+def ellipse_ops(x: float, y: float, w: float, h: float) -> list[tuple]:
+    rx, ry, cx, cy, k = w / 2, h / 2, x + w / 2, y + h / 2, K_ARC
+    return [("M", cx + rx, cy),
+            ("C", cx + rx, cy + k * ry, cx + k * rx, cy + ry, cx, cy + ry),
+            ("C", cx - k * rx, cy + ry, cx - rx, cy + k * ry, cx - rx, cy),
+            ("C", cx - rx, cy - k * ry, cx - k * rx, cy - ry, cx, cy - ry),
+            ("C", cx + k * rx, cy - ry, cx + rx, cy - k * ry, cx + rx, cy), ("Z",)]
+
+
+def shape_ops(el: ShapeElement) -> list[tuple]:
+    x, y, w, h, r = el.x, el.y, el.w, el.h, el.radius
+    if el.shape == "rounded":
+        return rrect_ops(x, y, w, h, r, r, r, r)
+    if el.shape == "arch":
+        ra = r if r > 0 else w / 2
+        return rrect_ops(x, y, w, h, ra, ra, 0, 0)
+    if el.shape == "ellipse":
+        return ellipse_ops(x, y, w, h)
+    if el.shape == "line":
+        return [("M", x, y), ("L", x + w, y + h)]
+    return rrect_ops(x, y, w, h, 0, 0, 0, 0)
+
+
+def _is_white(c: str) -> bool:
+    return c.strip().upper() in ("#FFF", "#FFFFFF", "WHITE")
+
+
+def layout_shape(el: ShapeElement, dl: DisplayList, label_w: float, label_h: float) -> None:
+    name = el.name or el.id
+    x2, y2 = el.x + el.w, el.y + el.h
+    box = Rect(min(el.x, x2), min(el.y, y2), abs(el.w), abs(el.h))
+    lay = ElementLayout(el.id, box)
+    dl.layouts[el.id] = lay
+    if el.shape not in ("rect", "rounded", "arch", "ellipse", "line"):
+        dl.issues.append(LabelIssue("오류", el.id, f"[{name}] 알 수 없는 도형 종류: {el.shape}"))
+        return
+    fill = "" if el.shape == "line" else el.fill.strip()
+    stroke = el.stroke.strip() if el.stroke_width > 0 else ""
+    if not fill and not stroke:
+        dl.issues.append(LabelIssue("경고", el.id, f"[{name}] 선과 채우기가 모두 없어 보이지 않습니다."))
+    if el.role == "print" and fill and not _is_white(fill):
+        lay.ink = [box]  # 채운 도형은 다른 요소(특히 바코드)와 겹치면 안 됨
+    elif el.role != "guide" and not box.inside(Rect(0, 0, label_w, label_h), tol=1e-6):
+        dl.issues.append(LabelIssue("오류", el.id, f"[{name}] 라벨 밖으로 나갑니다."))
+    dl.items.append(ShapeItem(shape_ops(el), fill, stroke, el.stroke_width, el.role, el.id))
+
+
 # ---------------------------------------------------------------- 전체
 
 def _order(elements: list) -> list:
@@ -400,6 +484,8 @@ def render_label(t: Template, values: dict[str, str]) -> DisplayList:
             layout_barcode(el, values, dl)
         elif isinstance(el, ImageElement):
             layout_image(el, dl)
+        elif isinstance(el, ShapeElement):
+            layout_shape(el, dl, t.width_mm, t.height_mm)
     if t.border_show:
         hw = t.border_width_mm / 2
         dl.items.append(RectItem(hw, hw, t.width_mm - 2 * hw, t.height_mm - 2 * hw, stroke="#000000",
