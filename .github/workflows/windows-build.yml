@@ -6,6 +6,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: windows-latest
@@ -28,3 +31,12 @@ jobs:
         with:
           name: EasybuyLabelMaker-windows
           path: dist/EasybuyLabelMaker
+      - name: 최신 빌드를 Releases에 올리기(main에 올릴 때만)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Compress-Archive -Path dist/EasybuyLabelMaker -DestinationPath EasybuyLabelMaker-windows.zip -Force
+          gh release delete latest --yes --cleanup-tag 2>$null; $global:LASTEXITCODE = 0
+          gh release create latest EasybuyLabelMaker-windows.zip --title "최신 빌드 ($(git rev-parse --short HEAD))" --notes "main 브랜치 최신 커밋으로 자동 빌드한 Windows 실행 파일입니다. 압축을 풀고 EasybuyLabelMaker.exe를 실행하세요." --latest
