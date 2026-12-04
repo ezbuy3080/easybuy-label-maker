@@ -99,3 +99,17 @@ def test_color_break_page():
 def test_no_color_break():
     lay = layout_sheet(_color_items(), SheetOptions(color_break="none"))
     assert len(lay.pages) == 1 and len({round(pl.y, 3) for pl in lay.pages[0]}) == 3
+
+
+def test_replace_text_removes_brand_and_keeps_original():
+    from labelmaker.data.products import Product, replace_text
+    ps = [Product(2, {"상품명": "투엘라 여성 에어로나 반팔 티셔츠", "바코드번호": "8800428137614"}),
+          Product(3, {"상품명": "여성 반바지", "바코드번호": "8800428137607"})]
+    assert replace_text(ps, "상품명", "투엘라", "") == 1
+    assert ps[0].get("상품명") == "여성 에어로나 반팔 티셔츠"
+    assert ps[0].original["상품명"].startswith("투엘라")  # 원본 보존
+    assert replace_text(ps, "상품명", "여성 ", "투엘라 여성 ") == 2
+    assert ps[0].get("상품명") == "투엘라 여성 에어로나 반팔 티셔츠" and "상품명" not in ps[0].overrides  # 원래대로
+    import pytest
+    with pytest.raises(ValueError):
+        replace_text(ps, "바코드번호", "8", "9")

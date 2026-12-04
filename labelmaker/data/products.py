@@ -178,3 +178,21 @@ def summary(products: list[Product]) -> dict[str, int]:
         s[p.status] += 1
         s["출력수량"] += p.quantity
     return s
+
+
+def replace_text(products: list[Product], field: str, find: str, repl: str) -> int:
+    """체크한 상품들의 한 항목에서 글자를 찾아 바꾼다(예: 상품명에서 '투엘라 ' 빼기). 바뀐 상품 수를 돌려준다.
+    바코드번호는 대상이 아니다(번호 임의 변경 금지). 원래 값은 보존되어 언제든 되돌릴 수 있다."""
+    if field == "바코드번호":
+        raise ValueError("바코드번호는 찾아 바꾸기로 바꿀 수 없습니다.")
+    if not find:
+        return 0
+    n = 0
+    for p in products:
+        cur = p.get(field)
+        if find in cur:
+            new = " ".join(cur.replace(find, repl).split())  # 빠진 자리의 겹친 공백 정리
+            p.set(field, new)
+            n += 1
+    return n
+

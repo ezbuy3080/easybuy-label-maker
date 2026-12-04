@@ -125,9 +125,27 @@ class BulkEditDialog(QDialog):
         self.field = QComboBox()
         self.field.addItems(EDIT_FIELDS)
         self.field.setCurrentText("판매가격")
+        self.mode = QComboBox()
+        self.mode.addItem("값 전체를 이 값으로", "set")
+        self.mode.addItem("글자 찾아 바꾸기(예: '투엘라' 빼기)", "replace")
         self.value = QLineEdit()
+        self.find = QLineEdit()
+        self.find.setPlaceholderText("찾을 글자 (예: 투엘라)")
+        self.repl = QLineEdit()
+        self.repl.setPlaceholderText("바꿀 글자 (비우면 지움)")
         lay.addRow("항목", self.field)
+        lay.addRow("방법", self.mode)
         lay.addRow("값", self.value)
+        lay.addRow("찾을 글자", self.find)
+        lay.addRow("바꿀 글자", self.repl)
+
+        def sync(_i=0):
+            rep = self.mode.currentData() == "replace"
+            self.value.setEnabled(not rep)
+            self.find.setEnabled(rep)
+            self.repl.setEnabled(rep)
+        self.mode.currentIndexChanged.connect(sync)
+        sync()
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
@@ -456,6 +474,15 @@ class DataPage(QWidget):
         d = BulkEditDialog(self, len(targets))
         if d.exec() == QDialog.Accepted:
             f, v = d.field.currentText(), d.value.text().strip()
+            if d.mode.currentData() == "replace":
+                if f == "바코드번호":
+                    QMessageBox.warning(self, "일괄 수정", "바코드번호는 찾아 바꾸기로 바꿀 수 없습니다.")
+                    return
+                from ..data.products import replace_text
+                n = replace_text(targets, f, d.find.text(), d.repl.text())
+                self.state.revalidate()
+                self.status_message.emit(f"{f}: {n}개 상품에서 '{d.find.text()}'을(를) 바꿨습니다. 원래 값은 보존됩니다.")
+                return
             if f == "바코드번호" and len(targets) > 1:
                 QMessageBox.warning(self, "일괄 수정", "바코드번호는 여러 상품에 같은 값을 넣을 수 없습니다.")
                 return
