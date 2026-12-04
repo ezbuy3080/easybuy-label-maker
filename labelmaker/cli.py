@@ -53,7 +53,7 @@ def main(argv=None) -> int:
             s.add_argument("--formats", nargs="+", default=["eps", "pdf", "svg", "png"])
             s.add_argument("--dpi", type=int, default=600)
             s.add_argument("--template-dir")
-            s.add_argument("--collection", choices=["A4", "A3"], help="전체 모음 PDF도 만들기")
+            s.add_argument("--collection", choices=["A4", "A3"], help="전체 모음도 만들기(--formats 형식으로)")
             s.add_argument("--color-break", choices=["none", "row", "page"], default="row",
                            help="전체 모음: 색상이 바뀌면 새 줄(row) / 새 페이지(page)")
     args = ap.parse_args(argv)
@@ -81,7 +81,7 @@ def main(argv=None) -> int:
     if args.collection:
         from .output.batch import write_collections
         from .output.sheet import SheetOptions
-        for sp in write_collections(records, templates, out, SheetOptions(paper=args.collection, color_break=args.color_break)):
+        for sp in write_collections(records, templates, out, SheetOptions(paper=args.collection, color_break=args.color_break, formats=tuple(args.formats), png_dpi=args.dpi)):
             print(f"전체 모음: {sp}")
     report = write_report(products, records, out / "매칭결과" / "매칭_오류_보고서.xlsx", Path(args.excel).name)
     ok = sum(r.status == "출력 완료" for r in records)

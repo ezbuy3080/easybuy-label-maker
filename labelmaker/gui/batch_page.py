@@ -92,7 +92,7 @@ class BatchPage(QWidget):
         r3.addWidget(b_browse)
         gl.addLayout(r3)
         r6 = QHBoxLayout()
-        self.chk_sheet = QCheckBox("전체 모음 PDF도 만들기(출력수량만큼 반복, 원래 크기)")
+        self.chk_sheet = QCheckBox("전체 모음도 만들기(위에서 고른 형식으로, 출력수량만큼 반복, 원래 크기)")
         self.chk_sheet.setChecked(True)
         self.paper = QComboBox()
         self.paper.addItems(["A4", "A3"])
@@ -215,7 +215,8 @@ class BatchPage(QWidget):
             g = float(self.gap.currentText())
             sheet_opts = SheetOptions(paper=self.paper.currentText(), landscape=self.landscape.isChecked(),
                                       gap_x=g, gap_y=g, crop_marks=self.crop.isChecked(),
-                                      color_break=self.color_break.currentData())
+                                      color_break=self.color_break.currentData(), formats=fmts,
+                                      png_dpi=int(self.dpi.currentText()))
         self.worker = Worker(work, templates, out, opts, sheet_opts)
         self.worker.moveToThread(self.thread)
         self.thread.started.connect(self.worker.run)

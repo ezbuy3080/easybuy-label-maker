@@ -187,8 +187,8 @@ def write_report(products: list[Product], records: list[OutputRecord], path: str
 
 def write_collections(records: list[OutputRecord], templates: dict[str, Template], out_dir: str | Path,
                       sheet_opts=None) -> list[Path]:
-    """출력 완료된 상품만 모아 유형별 전체 모음 PDF를 만든다. 출력수량만큼 반복 배치."""
-    from .sheet import SheetOptions, layout_sheet, sort_products, write_sheet_pdf
+    """출력 완료된 상품만 모아 유형별 전체 모음(PDF/EPS/SVG/PNG)을 만든다. 출력수량만큼 반복 배치."""
+    from .sheet import SheetOptions, layout_sheet, sort_products, write_sheet_files
 
     sheet_opts = sheet_opts or SheetOptions()
     paths = []
@@ -203,6 +203,6 @@ def write_collections(records: list[OutputRecord], templates: dict[str, Template
         if not items:
             continue
         lay = layout_sheet(items, sheet_opts)
-        name = f"{KIND_FOLDER.get(kind, kind)}_전체모음_{sheet_opts.paper}.pdf"
-        paths.append(write_sheet_pdf(lay, unique_path(Path(out_dir) / "전체모음" / name), sheet_opts))
+        name = f"{KIND_FOLDER.get(kind, kind)}_전체모음_{sheet_opts.paper}"
+        paths += write_sheet_files(lay, Path(out_dir) / "전체모음" / name, sheet_opts)
     return paths

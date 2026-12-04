@@ -113,3 +113,34 @@ def test_replace_text_removes_brand_and_keeps_original():
     import pytest
     with pytest.raises(ValueError):
         replace_text(ps, "바코드번호", "8", "9")
+
+
+def test_collection_all_formats_and_reread(tmp_path):
+    from labelmaker.output.sheet import layout_sheet, page_displaylist, verify_page
+    from labelmaker.verify import reread
+    ps = _ps()
+    templates = {"sticker": load_builtin("기본_가로형_바코드스티커_80x40")}
+    recs = generate(ps, templates, tmp_path, BatchOptions(formats=("pdf",)))
+    opts = SheetOptions(formats=("pdf", "eps", "svg", "png"), png_dpi=300)
+    paths = write_collections(recs, templates, tmp_path, opts)
+    assert sorted(p.suffix for p in paths) == [".eps", ".pdf", ".png", ".svg"]
+    png = [p for p in paths if p.suffix == ".png"][0]
+    from PIL import Image
+    w, h = Image.open(png).size
+    assert (round(w / 300 * 25.4), round(h / 300 * 25.4)) == (210, 297)  # 원래 용지 크기
+    import numpy as np
+    found = reread._zxing_read(np.asarray(Image.open(png).convert("L")))
+    assert sorted(found) == sorted(p.barcode for p in ps if p.status == "정상" for _ in range(p.quantity))
+    svg = [p for p in paths if p.suffix == ".svg"][0].read_text(encoding="utf-8")
+    assert 'width="210mm" height="297mm"' in svg
+
+
+def test_collection_multi_page_files_numbered(tmp_path):
+    ps = _ps()
+    for p in ps:
+        p.set("출력수량", "12")
+    templates = {"sticker": load_builtin("기본_가로형_바코드스티커_80x40")}
+    recs = generate(ps, templates, tmp_path, BatchOptions(formats=("pdf",)))
+    paths = write_collections(recs, templates, tmp_path, SheetOptions(formats=("svg",)))
+    names = sorted(p.name for p in paths)
+    assert len(names) > 1 and names[0].endswith("_1쪽.svg")
