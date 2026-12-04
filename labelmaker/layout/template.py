@@ -62,7 +62,7 @@ class BarcodeElement:
     digit_size_pt: float = 7.7
     color: str = "#000000"
     visible: bool = True
-    locked: bool = True
+    locked: bool = False  # 위치 잠금(편집기). 막대 구조는 항상 엔진이 보호
     name: str = "바코드"
     type: str = "barcode"
 

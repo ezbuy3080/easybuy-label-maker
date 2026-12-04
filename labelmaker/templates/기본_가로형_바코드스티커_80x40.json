@@ -153,7 +153,7 @@
       "digit_size_pt": 7.7,
       "color": "#000000",
       "visible": true,
-      "locked": true,
+      "locked": false,
       "name": "바코드",
       "type": "barcode"
     }

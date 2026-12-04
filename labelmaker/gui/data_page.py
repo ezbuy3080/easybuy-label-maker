@@ -1,0 +1,414 @@
+"""데이터 화면: 엑셀 불러오기, 열 매핑, 매칭 결과 표(모든 값 수정 가능)."""
+from __future__ import annotations
+
+from pathlib import Path
+
+from PySide6.QtCore import QAbstractTableModel, QModelIndex, QSortFilterProxyModel, Qt, Signal
+from PySide6.QtGui import QBrush, QColor
+from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
+                               QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
+                               QMessageBox, QPushButton, QSpinBox, QTableView, QTableWidget, QVBoxLayout,
+                               QWidget)
+
+from ..data.excel_io import load_workbook
+from ..data.mapping import FIELDS, FieldSource, Mapping, auto_detect
+from ..data.products import CHECK, ERROR, OK, products_from_sheet
+from .state import AppState
+
+EDIT_FIELDS = ["상품명", "상품코드", "한글색상", "영문색상", "사이즈", "판매가격", "바코드번호", "출력수량"]
+COLS = ["선택", "상태"] + EDIT_FIELDS + ["엑셀 행", "EPS 파일", "오류·확인 내용"]
+STATUS_COLOR = {OK: QColor("#E6F4EA"), CHECK: QColor("#FFF4D6"), ERROR: QColor("#FDE2E1")}
+EDITED_COLOR = QColor("#DCEBFF")
+
+
+class ProductModel(QAbstractTableModel):
+    def __init__(self, state: AppState):
+        super().__init__()
+        self.state = state
+        state.products_changed.connect(self._reset)
+
+    def _reset(self):
+        self.beginResetModel()
+        self.endResetModel()
+
+    def rowCount(self, parent=QModelIndex()):
+        return 0 if parent.isValid() else len(self.state.products)
+
+    def columnCount(self, parent=QModelIndex()):
+        return len(COLS)
+
+    def headerData(self, section, orient, role=Qt.DisplayRole):
+        if role == Qt.DisplayRole and orient == Qt.Horizontal:
+            return COLS[section]
+        return None
+
+    def flags(self, index):
+        f = Qt.ItemIsEnabled | Qt.ItemIsSelectable
+        c = COLS[index.column()]
+        if c == "선택":
+            f |= Qt.ItemIsUserCheckable
+        if c in EDIT_FIELDS:
+            f |= Qt.ItemIsEditable
+        return f
+
+    def data(self, index, role=Qt.DisplayRole):
+        p = self.state.products[index.row()]
+        c = COLS[index.column()]
+        if role == Qt.CheckStateRole and c == "선택":
+            return Qt.Checked if p.selected else Qt.Unchecked
+        if role in (Qt.DisplayRole, Qt.EditRole):
+            if c == "상태":
+                return p.status
+            if c in EDIT_FIELDS:
+                if c == "출력수량" and role == Qt.DisplayRole and not p.get(c):
+                    return "1"
+                return p.get(c)
+            if c == "엑셀 행":
+                return p.row_number
+            if c == "EPS 파일":
+                return p.eps_file
+            if c == "오류·확인 내용":
+                return " / ".join(i.message for i in p.issues)
+        if role == Qt.BackgroundRole:
+            if c in EDIT_FIELDS and c in p.overrides:
+                return QBrush(EDITED_COLOR)
+            if c == "상태":
+                return QBrush(STATUS_COLOR[p.status])
+            if c in EDIT_FIELDS and any(i.field == c for i in p.issues):
+                return QBrush(STATUS_COLOR[ERROR if any(i.field == c and i.level == ERROR for i in p.issues) else CHECK])
+        if role == Qt.ToolTipRole:
+            if c in EDIT_FIELDS and c in p.overrides:
+                return f"수정함 (엑셀 원본: '{p.original.get(c, '')}')"
+            if c == "오류·확인 내용":
+                return "\n".join(f"[{i.level}] {i.message}" for i in p.issues)
+        return None
+
+    def setData(self, index, value, role=Qt.EditRole):
+        p = self.state.products[index.row()]
+        c = COLS[index.column()]
+        if role == Qt.CheckStateRole and c == "선택":
+            p.selected = Qt.CheckState(value) == Qt.Checked
+            self.dataChanged.emit(index, index)
+            return True
+        if role == Qt.EditRole and c in EDIT_FIELDS:
+            p.set(c, str(value).strip() if c in ("바코드번호", "판매가격", "출력수량") else str(value))
+            self.state.revalidate()
+            return True
+        return False
+
+
+class StatusFilter(QSortFilterProxyModel):
+    def __init__(self):
+        super().__init__()
+        self.status = ""
+        self.setFilterCaseSensitivity(Qt.CaseInsensitive)
+        self.setFilterKeyColumn(-1)
+
+    def set_status(self, s: str):
+        self.status = s
+        self.invalidateFilter()
+
+    def filterAcceptsRow(self, row, parent):
+        if self.status:
+            idx = self.sourceModel().index(row, COLS.index("상태"), parent)
+            if self.sourceModel().data(idx) != self.status:
+                return False
+        return super().filterAcceptsRow(row, parent)
+
+
+class BulkEditDialog(QDialog):
+    def __init__(self, parent, count: int):
+        super().__init__(parent)
+        self.setWindowTitle("선택 항목 일괄 수정")
+        lay = QFormLayout(self)
+        lay.addRow(QLabel(f"체크된 {count}개 상품의 값을 한꺼번에 바꿉니다."))
+        self.field = QComboBox()
+        self.field.addItems(EDIT_FIELDS)
+        self.field.setCurrentText("판매가격")
+        self.value = QLineEdit()
+        lay.addRow("항목", self.field)
+        lay.addRow("값", self.value)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay.addRow(bb)
+
+
+class DataPage(QWidget):
+    status_message = Signal(str)
+
+    def __init__(self, state: AppState):
+        super().__init__()
+        self.state = state
+        self.setAcceptDrops(True)
+        root = QVBoxLayout(self)
+
+        top = QHBoxLayout()
+        self.btn_open = QPushButton("엑셀 불러오기…")
+        self.btn_open.clicked.connect(self.open_dialog)
+        self.file_label = QLabel("엑셀(XLSX, XLS, CSV) 파일을 선택하거나 이 화면으로 끌어 놓으세요.")
+        self.sheet = QComboBox()
+        self.sheet.currentTextChanged.connect(self._sheet_changed)
+        self.header_row = QSpinBox()
+        self.header_row.setRange(1, 1000)
+        self.header_row.valueChanged.connect(self._header_changed)
+        top.addWidget(self.btn_open)
+        top.addWidget(self.file_label, 1)
+        top.addWidget(QLabel("시트"))
+        top.addWidget(self.sheet)
+        top.addWidget(QLabel("헤더 행"))
+        top.addWidget(self.header_row)
+        root.addLayout(top)
+
+        # 열 매핑
+        self.map_box = QGroupBox("열 연결(자동 인식 결과를 확인하고 필요하면 바꾸세요)")
+        mb = QVBoxLayout(self.map_box)
+        self.map_table = QTableWidget(len(FIELDS), 4)
+        self.map_table.setHorizontalHeaderLabels(["필드", "연결 방식", "엑셀 열", "구분자 뒤 값만 사용"])
+        self.map_table.verticalHeader().setVisible(False)
+        self.map_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.map_table.setMaximumHeight(270)
+        mb.addWidget(self.map_table)
+        mrow = QHBoxLayout()
+        b_apply = QPushButton("연결 적용")
+        b_apply.clicked.connect(self.apply_mapping)
+        b_save = QPushButton("연결 설정 저장…")
+        b_save.clicked.connect(self.save_mapping)
+        b_load = QPushButton("연결 설정 불러오기…")
+        b_load.clicked.connect(self.load_mapping)
+        for b in (b_apply, b_save, b_load):
+            mrow.addWidget(b)
+        mrow.addStretch(1)
+        mb.addLayout(mrow)
+        root.addWidget(self.map_box)
+
+        # 필터 + 일괄 수정
+        frow = QHBoxLayout()
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("검색(상품명, 품번, 색상, 바코드 …)")
+        self.status_filter = QComboBox()
+        self.status_filter.addItems(["전체 상태", OK, CHECK, ERROR])
+        b_all = QPushButton("전체 체크")
+        b_none = QPushButton("체크 해제")
+        b_ok = QPushButton("정상만 체크")
+        b_bulk = QPushButton("체크한 항목 일괄 수정…")
+        b_all.clicked.connect(lambda: self._check_all(True))
+        b_none.clicked.connect(lambda: self._check_all(False))
+        b_ok.clicked.connect(self._check_ok)
+        b_bulk.clicked.connect(self.bulk_edit)
+        frow.addWidget(self.search, 1)
+        frow.addWidget(self.status_filter)
+        for b in (b_all, b_none, b_ok, b_bulk):
+            frow.addWidget(b)
+        root.addLayout(frow)
+
+        self.model = ProductModel(state)
+        self.proxy = StatusFilter()
+        self.proxy.setSourceModel(self.model)
+        self.search.textChanged.connect(self.proxy.setFilterFixedString)
+        self.status_filter.currentTextChanged.connect(lambda s: self.proxy.set_status("" if s == "전체 상태" else s))
+        self.table = QTableView()
+        self.table.setModel(self.proxy)
+        self.table.setSortingEnabled(True)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setEditTriggers(QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed | QAbstractItemView.AnyKeyPressed)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Interactive)
+        self.table.horizontalHeader().setStretchLastSection(True)
+        self.table.selectionModel().currentRowChanged.connect(self._row_changed)
+        root.addWidget(self.table, 1)
+        self.detail = QLabel("")
+        self.detail.setWordWrap(True)
+        root.addWidget(self.detail)
+        state.products_changed.connect(self._after_change)
+
+    # 파일 ------------------------------------------------------------
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasUrls():
+            e.acceptProposedAction()
+
+    def dropEvent(self, e):
+        for u in e.mimeData().urls():
+            p = Path(u.toLocalFile())
+            if p.suffix.lower() in (".xls", ".xlsx", ".xlsm", ".csv"):
+                self.open_file(p)
+                return
+
+    def open_dialog(self):
+        f, _ = QFileDialog.getOpenFileName(self, "엑셀 불러오기", "", "엑셀/CSV (*.xlsx *.xls *.xlsm *.csv)")
+        if f:
+            self.open_file(Path(f))
+
+    def open_file(self, path: Path):
+        try:
+            wb = load_workbook(path)
+        except Exception as ex:  # noqa: BLE001
+            QMessageBox.critical(self, "불러오기 실패", f"파일을 읽을 수 없습니다.\n{ex}")
+            return
+        self.state.workbook = wb
+        self.file_label.setText(str(path))
+        self.sheet.blockSignals(True)
+        self.sheet.clear()
+        self.sheet.addItems([s.name for s in wb.sheets])
+        self.sheet.blockSignals(False)
+        self._sheet_changed(wb.sheets[0].name, auto=True)
+        warns = [w for s in wb.sheets for w in s.warnings]
+        if warns:
+            QMessageBox.warning(self, "주의", "\n".join(warns[:20]))
+
+    def _sheet(self):
+        return self.state.workbook.sheet(self.sheet.currentText()) if self.state.workbook else None
+
+    def _sheet_changed(self, name: str, auto: bool = True):
+        sh = self._sheet()
+        if not sh:
+            return
+        self.state.sheet_name = sh.name
+        self.header_row.blockSignals(True)
+        self.header_row.setMaximum(max(1, len(sh.rows)))
+        self.header_row.setValue(sh.guess_header_row() + 1)
+        self.header_row.blockSignals(False)
+        self._detect()
+
+    def _header_changed(self, _v):
+        self._detect()
+
+    def _detect(self):
+        sh = self._sheet()
+        hr = self.header_row.value() - 1
+        if not sh or hr >= len(sh.rows):
+            return
+        m = auto_detect(sh.rows[hr], sh.rows[hr + 1: hr + 51])
+        m.header_row = hr
+        m.sheet = sh.name
+        self._show_mapping(m, sh.rows[hr])
+        self.apply_mapping()
+
+    def _show_mapping(self, m: Mapping, headers: list[str]):
+        cols = [""] + [h for h in headers if h.strip()]
+        for r, f in enumerate(FIELDS):
+            src = m.fields.get(f, FieldSource())
+            self.map_table.setCellWidget(r, 0, QLabel(f))
+            how = QComboBox()
+            how.addItems(["열에서 읽기", "상세상품명에서 분리", "연결 안 함"])
+            col = QComboBox()
+            col.addItems(cols)
+            delim = QLineEdit()
+            if src.split_from:
+                how.setCurrentIndex(1)
+                col.setCurrentText(src.split_from)
+            elif src.column:
+                how.setCurrentIndex(0)
+                col.setCurrentText(src.column)
+                delim.setText(src.after_delimiter or "")
+            else:
+                how.setCurrentIndex(2)
+            if f not in ("상품명", "상품코드", "한글색상"):
+                how.model().item(1).setEnabled(False)
+            self.map_table.setCellWidget(r, 1, how)
+            self.map_table.setCellWidget(r, 2, col)
+            self.map_table.setCellWidget(r, 3, delim)
+
+    def current_mapping(self) -> Mapping:
+        m = Mapping(sheet=self.sheet.currentText(), header_row=self.header_row.value() - 1)
+        part = {"상품명": "name", "상품코드": "code", "한글색상": "color"}
+        for r, f in enumerate(FIELDS):
+            how = self.map_table.cellWidget(r, 1).currentIndex()
+            col = self.map_table.cellWidget(r, 2).currentText()
+            delim = self.map_table.cellWidget(r, 3).text().strip() or None
+            if how == 2 or not col:
+                continue
+            if how == 1:
+                m.fields[f] = FieldSource(split_from=col, part=part[f])
+            else:
+                m.fields[f] = FieldSource(column=col, after_delimiter=delim)
+        return m
+
+    def apply_mapping(self):
+        sh = self._sheet()
+        if not sh:
+            return
+        m = self.current_mapping()
+        if "바코드번호" not in m.fields:
+            QMessageBox.warning(self, "연결 필요", "바코드번호 열을 연결해야 합니다.")
+            return
+        self.state.mapping = m
+        old = {p.barcode: p for p in self.state.products}
+        products = products_from_sheet(sh, m)
+        # 같은 바코드의 사용자 수정값은 유지한다
+        for p in products:
+            if p.barcode in old:
+                for k, v in old[p.barcode].overrides.items():
+                    p.set(k, v)
+                p.eps_file = old[p.barcode].eps_file
+        self.state.set_products(products)
+
+    def save_mapping(self):
+        f, _ = QFileDialog.getSaveFileName(self, "연결 설정 저장", "열연결.json", "JSON (*.json)")
+        if f:
+            self.current_mapping().save(f)
+
+    def load_mapping(self):
+        f, _ = QFileDialog.getOpenFileName(self, "연결 설정 불러오기", "", "JSON (*.json)")
+        if not f:
+            return
+        m = Mapping.load(f)
+        sh = self._sheet()
+        if sh:
+            if m.sheet and m.sheet in [s.name for s in self.state.workbook.sheets]:
+                self.sheet.setCurrentText(m.sheet)
+                sh = self._sheet()
+            self.header_row.blockSignals(True)
+            self.header_row.setValue(m.header_row + 1)
+            self.header_row.blockSignals(False)
+            self._show_mapping(m, sh.rows[m.header_row])
+            self.apply_mapping()
+
+    # 표 ---------------------------------------------------------------
+    def _row_changed(self, cur, _prev):
+        if cur.isValid():
+            src = self.proxy.mapToSource(cur)
+            self.state.set_current(src.row())
+            self._show_detail()
+
+    def _show_detail(self):
+        p = self.state.current
+        if not p:
+            self.detail.setText("")
+            return
+        lines = [f"엑셀 {p.row_number}행 · 상태: {p.status}"]
+        lines += [f"[{i.level}] {i.message}" for i in p.issues]
+        if p.overrides:
+            lines.append("수정한 항목: " + ", ".join(f"{k}='{v}' (원본 '{p.original.get(k, '')}')" for k, v in p.overrides.items()))
+        self.detail.setText("\n".join(lines))
+
+    def _after_change(self):
+        self.table.resizeColumnsToContents()
+        self._show_detail()
+        s = self.state.summary()
+        self.status_message.emit(
+            f"전체 {s['전체']} · 정상 {s[OK]} · 확인 필요 {s[CHECK]} · 오류 {s[ERROR]} · 전체 출력수량 {s['출력수량']}")
+
+    def _check_all(self, on: bool):
+        for p in self.state.products:
+            p.selected = on
+        self.model._reset()
+
+    def _check_ok(self):
+        for p in self.state.products:
+            p.selected = p.status == OK
+        self.model._reset()
+
+    def bulk_edit(self):
+        targets = [p for p in self.state.products if p.selected]
+        if not targets:
+            QMessageBox.information(self, "일괄 수정", "먼저 바꿀 상품을 체크하세요.")
+            return
+        d = BulkEditDialog(self, len(targets))
+        if d.exec() == QDialog.Accepted:
+            f, v = d.field.currentText(), d.value.text().strip()
+            if f == "바코드번호" and len(targets) > 1:
+                QMessageBox.warning(self, "일괄 수정", "바코드번호는 여러 상품에 같은 값을 넣을 수 없습니다.")
+                return
+            for p in targets:
+                p.set(f, v)
+            self.state.revalidate()
