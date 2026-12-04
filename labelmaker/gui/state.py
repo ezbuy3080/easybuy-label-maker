@@ -37,6 +37,7 @@ class AppState(QObject):
         self.active_templates: dict[str, str] = dict(DEFAULT_TEMPLATES)
         self.job_path: Path | None = None
         self.history: list[dict] = []
+        self.eps_scans: list = []
 
     # 상품 --------------------------------------------------------------
     def set_products(self, products: list[Product]) -> None:

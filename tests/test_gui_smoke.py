@@ -77,3 +77,20 @@ def test_job_save_and_reopen(app, tmp_path):
     for x in (w, w2):
         x.editor_page.dirty = False
         x.close()
+
+
+def test_eps_load_in_gui(app, tmp_path):
+    from labelmaker.data import eps_import
+    if eps_import.find_ghostscript() is None:
+        pytest.skip("Ghostscript 없음(미검증)")
+    from labelmaker.gui.app import MainWindow
+    from labelmaker.gui.state import AppState
+
+    st = AppState(tmp_path / "tpl")
+    w = MainWindow(st)
+    w.data_page.open_file(SAMPLE)
+    res = w.data_page.load_eps([SAMPLE.parent / "eps"], interactive=False)
+    assert res.matched == 4
+    assert sum(1 for p in st.products if p.eps_file) == 4
+    w.editor_page.dirty = False
+    w.close()

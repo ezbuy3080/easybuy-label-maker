@@ -15,6 +15,9 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt pytest pyinstaller
+      - name: Ghostscript (EPS 테스트용, 프로그램에는 포함하지 않음)
+        run: choco install ghostscript -y --no-progress
+        continue-on-error: true
       - name: Tests
         env:
           QT_QPA_PLATFORM: offscreen

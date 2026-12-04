@@ -152,7 +152,14 @@ class DataPage(QWidget):
         self.header_row = QSpinBox()
         self.header_row.setRange(1, 1000)
         self.header_row.valueChanged.connect(self._header_changed)
+        self.btn_eps = QPushButton("EPS 불러오기…")
+        self.btn_eps.setToolTip("EPS 파일(여러 개)·ZIP을 고르거나, EPS 폴더를 이 화면에 끌어 놓으세요. 바코드를 판독해 번호로 연결합니다.")
+        self.btn_eps.clicked.connect(self.open_eps_dialog)
+        self.btn_eps_dir = QPushButton("EPS 폴더…")
+        self.btn_eps_dir.clicked.connect(self.open_eps_folder)
         top.addWidget(self.btn_open)
+        top.addWidget(self.btn_eps)
+        top.addWidget(self.btn_eps_dir)
         top.addWidget(self.file_label, 1)
         top.addWidget(QLabel("시트"))
         top.addWidget(self.sheet)
@@ -227,11 +234,54 @@ class DataPage(QWidget):
             e.acceptProposedAction()
 
     def dropEvent(self, e):
+        eps = []
         for u in e.mimeData().urls():
             p = Path(u.toLocalFile())
             if p.suffix.lower() in (".xls", ".xlsx", ".xlsm", ".csv"):
                 self.open_file(p)
-                return
+            elif p.is_dir() or p.suffix.lower() in (".eps", ".zip"):
+                eps.append(p)
+        if eps:
+            self.load_eps(eps)
+
+    # EPS -------------------------------------------------------------
+    def open_eps_dialog(self):
+        fs, _ = QFileDialog.getOpenFileNames(self, "EPS 불러오기", "", "EPS·ZIP (*.eps *.zip)")
+        if fs:
+            self.load_eps([Path(f) for f in fs])
+
+    def open_eps_folder(self):
+        d = QFileDialog.getExistingDirectory(self, "EPS 폴더")
+        if d:
+            self.load_eps([Path(d)])
+
+    def load_eps(self, paths, interactive: bool = True):
+        from PySide6.QtWidgets import QApplication, QProgressDialog
+        from ..data import eps_import
+
+        if not self.state.products:
+            QMessageBox.information(self, "EPS", "먼저 엑셀을 불러오세요. EPS 바코드는 엑셀 바코드번호와 연결합니다.")
+            return None
+        prog = QProgressDialog("EPS 판독 중…", "취소", 0, 1, self)
+        prog.setMinimumDuration(300)
+
+        def cb(i, n, name):
+            prog.setMaximum(max(n, 1)); prog.setValue(i); prog.setLabelText(f"EPS 판독 중… {name}")
+            QApplication.processEvents()
+            return not prog.wasCanceled()
+        try:
+            scans = eps_import.scan(paths, cb)
+        except eps_import.GhostscriptMissing as ex:
+            prog.close()
+            QMessageBox.warning(self, "Ghostscript 필요", f"{ex}\nhttps://ghostscript.com/releases/gsdnld.html 에서 64bit 버전을 설치한 뒤 다시 시도하세요.\n(엑셀만으로 만드는 기능은 Ghostscript 없이도 됩니다.)")
+            return None
+        prog.close()
+        self.state.eps_scans = scans
+        res = eps_import.match(self.state.products, scans)
+        self.state.revalidate()
+        if interactive:
+            EpsResultDialog(self, scans, res).exec()
+        return res
 
     def open_dialog(self):
         f, _ = QFileDialog.getOpenFileName(self, "엑셀 불러오기", "", "엑셀/CSV (*.xlsx *.xls *.xlsm *.csv)")
@@ -412,3 +462,43 @@ class DataPage(QWidget):
             for p in targets:
                 p.set(f, v)
             self.state.revalidate()
+
+
+class EpsResultDialog(QDialog):
+    def __init__(self, parent, scans, res):
+        super().__init__(parent)
+        self.setWindowTitle("EPS 판독·매칭 결과")
+        self.resize(1000, 520)
+        lay = QVBoxLayout(self)
+        n_codes = sum(len(s.barcodes) for s in scans)
+        lay.addWidget(QLabel(f"EPS {len(scans)}개에서 바코드 {n_codes}개를 판독했습니다. 엑셀과 연결된 상품 {res.matched}개, "
+                             f"EPS가 없는 상품 {len(res.products_without_eps)}개, 엑셀에 없는 EPS 바코드 {len(res.unmatched_codes)}개."))
+        t = QTableWidget(0, 8)
+        t.setHorizontalHeaderLabels(["EPS 파일", "판독 번호", "엑셀 행", "X-dimension", "배율", "바 높이", "여백", "문제"])
+        rows_by_code = {}
+        for p in parent.state.products:
+            rows_by_code.setdefault(p.barcode, []).append(str(p.row_number))
+        from PySide6.QtWidgets import QTableWidgetItem
+        for s in scans:
+            items = s.barcodes or [None]
+            for b in items:
+                r = t.rowCount()
+                t.insertRow(r)
+                if b is None:
+                    vals = [s.display_name, "", "", "", "", "", "", " / ".join(s.errors)]
+                else:
+                    vals = [s.display_name, b.code, ", ".join(rows_by_code.get(b.code, [])) or "엑셀에 없음",
+                            f"{b.x_dim_mm:.3f}mm" if b.x_dim_mm else "", f"{b.magnification * 100:.1f}%" if b.magnification else "",
+                            f"{b.bar_height_mm:.2f}mm" if b.bar_height_mm else "", {True: "정상", False: "부족", None: ""}[b.quiet_zone_ok],
+                            " / ".join(b.problems + ([f"같은 파일: {s.duplicate_file_of}"] if s.duplicate_file_of else []) + s.errors)]
+                for c, v in enumerate(vals):
+                    t.setItem(r, c, QTableWidgetItem(v))
+        t.resizeColumnsToContents()
+        t.horizontalHeader().setStretchLastSection(True)
+        lay.addWidget(t, 1)
+        note = QLabel("측정값은 600dpi 렌더링 기준이며 약간의 오차가 있습니다. EPS 원본은 수정하지 않았습니다.")
+        note.setStyleSheet("color:#666")
+        lay.addWidget(note)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok)
+        bb.accepted.connect(self.accept)
+        lay.addWidget(bb)

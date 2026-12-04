@@ -128,7 +128,7 @@ def validate_products(products: list[Product]) -> None:
     필수 필드 누락은 출력 유형별로 template 검사에서 판단한다(여기서는 '확인 필요'로 표시).
     """
     for p in products:
-        p.issues = [i for i in p.issues if i.source == "parse"]
+        p.issues = [i for i in p.issues if i.source in ("parse", "eps")]
         bc = p.barcode
         for e in ean13.validate(bc):
             p.issues.append(Issue(ERROR, "바코드번호", e))
