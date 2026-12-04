@@ -14,6 +14,23 @@
   "schema": 1,
   "elements": [
     {
+      "id": "outline",
+      "shape": "rect",
+      "x": 0.0,
+      "y": 0.0,
+      "w": 35.0,
+      "h": 70.0,
+      "radius": 0,
+      "stroke": "#000000",
+      "stroke_width": 0.2,
+      "fill": "",
+      "role": "cut",
+      "visible": true,
+      "locked": true,
+      "name": "택 외곽선(재단선)",
+      "type": "shape"
+    },
+    {
       "id": "size_label",
       "content": "SIZE",
       "x": 1,

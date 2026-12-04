@@ -393,3 +393,12 @@ def test_cut_style_print_puts_gray_line_in_vector_files(tmp_path):
     svg_p = [f for f in prn[0].files if f.suffix == ".svg"][0].read_text(encoding="utf-8")
     assert 'stroke="#A0A0A0"' in svg_p and "CutContour" not in svg_p
     assert prn[0].status == "출력 완료" and all(c.result != reread.FAIL for c in prn[0].checks)
+
+
+def test_default_templates_have_cut_outline():
+    """기본 스티커·상품택: 라벨 크기 사각형 재단선(인쇄 안 되는 별색 CutContour)."""
+    for name in ("기본_가로형_바코드스티커_80x40", "기본_세로형_상품택"):
+        t = load_builtin(name)
+        el = next(e for e in t.elements if e.id == "outline")
+        assert (el.type, el.shape, el.role) == ("shape", "rect", "cut")
+        assert (el.x, el.y, el.w, el.h) == (0, 0, t.width_mm, t.height_mm)
