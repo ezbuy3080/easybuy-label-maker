@@ -29,7 +29,7 @@ def test_sheet_keeps_original_size_and_repeats_quantity():
     items = []
     for p in sort_products(ps):
         items += [(p, render_label(t, p.values()))] * p.quantity
-    lay = layout_sheet(items, SheetOptions())
+    lay = layout_sheet(items, SheetOptions(paper="A4"))
     assert (lay.cols, lay.rows) == (2, 6)  # A4 210x297, 여백 10, 간격 3
     placed = [pl for page in lay.pages for pl in page]
     assert len(placed) == 6
@@ -50,7 +50,7 @@ def test_collections_written(tmp_path):
     templates = {"sticker": load_builtin("기본_가로형_바코드스티커_80x40"), "tag": load_builtin("기본_세로형_상품택")}
     recs = generate(ps, templates, tmp_path, BatchOptions(formats=("pdf",)))
     paths = write_collections(recs, templates, tmp_path)
-    assert sorted(p.name for p in paths) == ["바코드스티커_전체모음_A4.pdf", "상품택_전체모음_A4.pdf"]
+    assert sorted(p.name for p in paths) == ["바코드스티커_전체모음_실제크기.pdf", "상품택_전체모음_실제크기.pdf"]
 
 
 def test_job_roundtrip(tmp_path):
@@ -82,7 +82,7 @@ def _color_items(colors=("블랙", "화이트"), sizes=("S", "M", "L")):
 
 
 def test_color_break_row():
-    lay = layout_sheet(_color_items(), SheetOptions(color_break="row"))
+    lay = layout_sheet(_color_items(), SheetOptions(paper="A4", color_break="row"))
     rows = {}
     for pl in lay.pages[0]:
         rows.setdefault(round(pl.y, 3), set()).add(None)
@@ -92,12 +92,12 @@ def test_color_break_row():
 
 
 def test_color_break_page():
-    lay = layout_sheet(_color_items(), SheetOptions(color_break="page"))
+    lay = layout_sheet(_color_items(), SheetOptions(paper="A4", color_break="page"))
     assert len(lay.pages) == 2 and all(len(p) == 3 for p in lay.pages)
 
 
 def test_no_color_break():
-    lay = layout_sheet(_color_items(), SheetOptions(color_break="none"))
+    lay = layout_sheet(_color_items(), SheetOptions(paper="A4", color_break="none"))
     assert len(lay.pages) == 1 and len({round(pl.y, 3) for pl in lay.pages[0]}) == 3
 
 
@@ -121,7 +121,7 @@ def test_collection_all_formats_and_reread(tmp_path):
     ps = _ps()
     templates = {"sticker": load_builtin("기본_가로형_바코드스티커_80x40")}
     recs = generate(ps, templates, tmp_path, BatchOptions(formats=("pdf",)))
-    opts = SheetOptions(formats=("pdf", "eps", "svg", "png"), png_dpi=300)
+    opts = SheetOptions(paper="A4", formats=("pdf", "eps", "svg", "png"), png_dpi=300)
     paths = write_collections(recs, templates, tmp_path, opts)
     assert sorted(p.suffix for p in paths) == [".eps", ".pdf", ".png", ".svg"]
     png = [p for p in paths if p.suffix == ".png"][0]
@@ -141,9 +141,21 @@ def test_collection_multi_page_files_numbered(tmp_path):
         p.set("출력수량", "12")
     templates = {"sticker": load_builtin("기본_가로형_바코드스티커_80x40")}
     recs = generate(ps, templates, tmp_path, BatchOptions(formats=("pdf",)))
-    paths = write_collections(recs, templates, tmp_path, SheetOptions(formats=("svg",)))
+    paths = write_collections(recs, templates, tmp_path, SheetOptions(paper="A4", formats=("svg",)))
     names = sorted(p.name for p in paths)
     assert len(names) > 1 and names[0].endswith("_1쪽.svg")
+
+
+def test_fit_long_row_many_quantities_all_formats(tmp_path):
+    """실제 크기: 수량이 많아 한 줄이 수 미터가 되어도 줄을 넘기지 않고, 저장·재판독이 된다."""
+    ps = _ps()
+    for p in ps:
+        p.set("출력수량", "12")
+    templates = {"sticker": load_builtin("기본_가로형_바코드스티커_80x40")}
+    recs = generate(ps, templates, tmp_path, BatchOptions(formats=("pdf",)))
+    paths = write_collections(recs, templates, tmp_path, SheetOptions(formats=("pdf", "svg", "png"), png_dpi=300))
+    assert sorted(p.suffix for p in paths) == [".pdf", ".png", ".svg"]
+    assert all("_1쪽" not in p.name for p in paths)  # 한 쪽
 
 
 def test_fit_layout_one_row_per_color_any_number_of_sizes(tmp_path):
@@ -174,3 +186,14 @@ def test_fit_layout_one_row_per_color_any_number_of_sizes(tmp_path):
     import pypdfium2 as pdfium
     w, h = pdfium.PdfDocument(str(paths[0]))[0].get_size()
     assert (round(w / 72 * 25.4), round(h / 72 * 25.4)) == (321, 163)
+
+
+def test_default_collection_is_fit_one_row_per_color():
+    assert SheetOptions().paper == "FIT"
+    items = _color_items()
+    lay = layout_sheet(items, SheetOptions())
+    assert len(lay.pages) == 1
+    rows = {}
+    for pl in lay.pages[0]:
+        rows.setdefault(round(pl.y, 3), set()).add(pl.dl.barcode_value[:12] and next(p.get("한글색상") for p, d in items if d is pl.dl))
+    assert all(len(v) == 1 for v in rows.values())

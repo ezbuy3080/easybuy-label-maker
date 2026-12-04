@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QGroupBox, QHB
 from ..data.products import ERROR, OK
 from ..output.batch import BatchOptions, KIND_FOLDER, generate, write_collections, write_report
 from ..output.sheet import SheetOptions
+from .settings_dialog import PAPER_CHOICES
 from .state import KIND_LABEL, AppState
 
 
@@ -104,9 +105,8 @@ class BatchPage(QWidget):
         self.chk_sheet = QCheckBox("전체 모음도 만들기(위에서 고른 형식으로, 출력수량만큼 반복, 원래 크기)")
         self.chk_sheet.setChecked(True)
         self.paper = QComboBox()
-        self.paper.addItem("A4", "A4")
-        self.paper.addItem("A3", "A3")
-        self.paper.addItem("실제 크기(색상별 한 줄)", "FIT")
+        for lbl, v in PAPER_CHOICES:
+            self.paper.addItem(lbl, v)
         self.landscape = QCheckBox("가로 방향")
         self.gap = QComboBox()
         self.gap.addItems(["2", "3", "5", "0"])
@@ -121,6 +121,8 @@ class BatchPage(QWidget):
         for wdg in (self.chk_sheet, QLabel("용지"), self.paper, self.landscape, QLabel("라벨 간격(mm)"), self.gap, self.color_break, self.crop):
             r6.addWidget(wdg)
         r6.addStretch(1)
+        self.paper.currentIndexChanged.connect(self._paper_changed)
+        self._paper_changed()
         gl.addLayout(r6)
         r4 = QHBoxLayout()
         self.job = QLineEdit(_dt.datetime.now().strftime("작업_%Y%m%d_%H%M"))
@@ -158,6 +160,14 @@ class BatchPage(QWidget):
         note.setStyleSheet("color:#666")
         root.addWidget(note)
         self.last_dir: Path | None = None
+
+    def _paper_changed(self, *_):
+        # 실제 크기는 용지와 상관없이 색상(품번+색상)마다 한 줄이므로 방향·색상 구분 선택이 필요 없다.
+        fit = self.paper.currentData() == "FIT"
+        self.landscape.setEnabled(not fit)
+        self.color_break.setEnabled(not fit)
+        self.paper.setToolTip("색상마다 한 줄에 모든 사이즈를 나란히 놓고, 용지 크기를 내용에 맞춥니다." if fit
+                              else "고른 용지 안에 배치합니다. 한 색상의 사이즈가 많으면 다음 줄로 넘어갈 수 있습니다.")
 
     def apply_settings(self, s):
         """설정 화면의 기본값을 반영(이번 작업에서 화면에서 바꾼 값은 다음 설정 저장 때까지 유지)."""

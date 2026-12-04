@@ -19,7 +19,7 @@ class SheetError(ValueError):
 
 @dataclass
 class SheetOptions:
-    paper: str = "A4"  # A4 | A3 | custom | FIT(실제 크기: 색상마다 한 줄, 용지 크기를 내용에 맞춤)
+    paper: str = "FIT"  # FIT(기본) | A4 | A3 | custom; FIT(실제 크기: 색상마다 한 줄, 용지 크기를 내용에 맞춤)
     custom_w: float = 210.0
     custom_h: float = 297.0
     landscape: bool = False
@@ -185,6 +185,9 @@ def page_displaylist(lay: "SheetLayout", page: list[Placement], opts: SheetOptio
     return out
 
 
+VERIFY_CHUNK_MM = 600.0
+
+
 def verify_page(lay: "SheetLayout", page: list[Placement], opts: SheetOptions, dpi: int = 600) -> tuple[bool, str]:
     """쪽 전체를 렌더링해 모든 바코드를 다시 읽고, 배치한 번호 목록과 정확히 같은지 확인한다."""
     from collections import Counter
@@ -196,12 +199,21 @@ def verify_page(lay: "SheetLayout", page: list[Placement], opts: SheetOptions, d
     got: Counter = Counter()
     # 줄(같은 y)마다 잘라서 읽는다: 큰 실제 크기 용지도 메모리를 적게 쓰고, 좌표는 그대로(이동만)
     for y in sorted({pl.y for pl in page}):
-        row = [pl for pl in page if pl.y == y]
+        row = sorted((pl for pl in page if pl.y == y), key=lambda pl: pl.x)
         top = max(0.0, y - opts.gap_y)
         hh = max(pl.dl.height_mm for pl in row) + 2 * opts.gap_y
-        strip = SheetLayout(lay.page_w, hh, lay.cols, lay.rows)
-        moved = [Placement(pl.dl, pl.x, pl.y - top) for pl in row]
-        got += Counter(_zxing_read(image_to_numpy_gray(render_image(page_displaylist(strip, moved, opts), dpi))))
+        # 한 줄이 아주 길면(색상별 한 줄에 사이즈·수량이 많을 때) 가로로도 나눠 읽는다. 라벨은 자르지 않는다.
+        chunks: list[list[Placement]] = [[]]
+        for pl in row:
+            if chunks[-1] and pl.x + pl.dl.width_mm - chunks[-1][0].x > VERIFY_CHUNK_MM:
+                chunks.append([])
+            chunks[-1].append(pl)
+        for chunk in chunks:
+            left = max(0.0, chunk[0].x - opts.gap_x)
+            ww = max(pl.x + pl.dl.width_mm for pl in chunk) - left + opts.gap_x
+            strip = SheetLayout(ww, hh, lay.cols, lay.rows)
+            moved = [Placement(pl.dl, pl.x - left, pl.y - top) for pl in chunk]
+            got += Counter(_zxing_read(image_to_numpy_gray(render_image(page_displaylist(strip, moved, opts), dpi))))
     if got == want:
         return True, f"{sum(want.values())}개 모두 판독"
     return False, f"판독 불일치: 배치 {sum(want.values())}개, 판독 {sum(got.values())}개, 누락 {dict(want - got)}, 초과 {dict(got - want)}"
@@ -234,7 +246,8 @@ def write_sheet_files(lay: "SheetLayout", base: Path, opts: SheetOptions, title:
                 write_svg(dl, p, title)
             else:
                 dpi = opts.png_dpi
-                while (dl.width_mm * dl.height_mm) * (dpi / 25.4) ** 2 > 150e6 and dpi > 150:
+                while ((dl.width_mm * dl.height_mm) * (dpi / 25.4) ** 2 > 150e6
+                       or max(dl.width_mm, dl.height_mm) * dpi / 25.4 > 65000) and dpi > 150:
                     dpi //= 2  # 아주 큰 실제 크기 용지: 메모리 한도(약 1.5억 화소) 안으로 해상도를 낮춤
                 if dpi != opts.png_dpi:
                     p = _unique(p.with_name(f"{p.stem}_{dpi}dpi{p.suffix}"))

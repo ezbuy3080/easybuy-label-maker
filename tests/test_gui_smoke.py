@@ -136,7 +136,7 @@ def test_settings_roundtrip_and_apply(app, tmp_path):
     w = MainWindow(AppState(tmp_path / "tpl"))
     w.apply_settings(s2)
     bp = w.batch_page
-    assert bp.out.text() == str(tmp_path / "out") and bp.paper.currentText() == "A3"
+    assert bp.out.text() == str(tmp_path / "out") and bp.paper.currentData() == "A3"
     assert not bp.fmt["eps"].isChecked() and bp.fmt["png"].isChecked()
     assert bp.color_break.currentData() == "page" and not bp.crop.isChecked()
     assert w.state.active_templates["tag"] == "예시_아치형_상품택_EZBUY_40x120"
@@ -200,3 +200,15 @@ def test_auto_english_on_load(app, tmp_path):
     assert {p.get("영문색상") for p in st.products if p.get("한글색상") == "네온코랄"} == {"CORAL"}
     w.editor_page.dirty = False
     w.close()
+
+
+def test_old_saved_paper_migrates_to_fit(app, tmp_path):
+    from PySide6.QtCore import QSettings
+    from labelmaker.gui.settings_dialog import AppSettings
+    qs = QSettings(str(tmp_path / "old.ini"), QSettings.IniFormat)
+    qs.setValue("settings/paper", "A4")  # 이전 버전 저장값(settings_rev 없음)
+    qs.sync()
+    assert AppSettings.load(qs).paper == "FIT"
+    s = AppSettings(paper="A4")
+    s.save(qs)
+    assert AppSettings.load(qs).paper == "A4"  # 새 버전에서 직접 고른 값은 유지

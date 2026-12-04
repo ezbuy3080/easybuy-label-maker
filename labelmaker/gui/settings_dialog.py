@@ -14,6 +14,9 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
 
 from ..verify import reread
 
+SETTINGS_REV = 2  # 2: 전체 모음 기본을 실제 크기(색상별 한 줄)로 변경
+PAPER_CHOICES = [("실제 크기(색상별 한 줄, 용지 크기 무관)", "FIT"), ("A4 용지에 맞춰 배치", "A4"), ("A3 용지에 맞춰 배치", "A3")]
+
 COLOR_BREAKS = [("색상 구분 없음", "none"), ("색상이 바뀌면 새 줄", "row"), ("색상이 바뀌면 새 페이지", "page")]
 
 
@@ -22,7 +25,7 @@ class AppSettings:
     out_dir: str = str(Path.home() / "Documents" / "EASYBUY_라벨")
     formats: list = field(default_factory=lambda: ["eps", "pdf", "svg", "png"])
     png_dpi: int = 600
-    paper: str = "A4"
+    paper: str = "FIT"
     gap_mm: str = "3"
     color_break: str = "row"
     crop_marks: bool = True
@@ -33,6 +36,7 @@ class AppSettings:
     auto_english_color: bool = True
     png_cut_lines: bool = True
     cut_style: str = "spot"
+    settings_rev: int = SETTINGS_REV
 
     @classmethod
     def load(cls, qs: QSettings) -> "AppSettings":
@@ -54,6 +58,14 @@ class AppSettings:
             except (TypeError, ValueError):
                 continue
             setattr(s, f.name, v)
+        try:
+            saved_rev = int(qs.value("settings/settings_rev", 0))
+        except (TypeError, ValueError):
+            saved_rev = 0
+        if saved_rev < SETTINGS_REV:
+            # 이전 버전에서 저장된 A4/A3 기본값은 새 기본(실제 크기, 색상별 한 줄)으로 옮긴다.
+            s.paper = "FIT"
+            s.settings_rev = SETTINGS_REV
         return s
 
     def save(self, qs: QSettings) -> None:
@@ -156,7 +168,7 @@ class SettingsDialog(QDialog):
         self.cut_style.setCurrentIndex(1 if s.cut_style == "print" else 0)
         f.addRow("EPS·PDF·SVG 택 모양 선", self.cut_style)
         self.paper = QComboBox()
-        for lbl, v in (("A4", "A4"), ("A3", "A3"), ("실제 크기(색상별 한 줄)", "FIT")):
+        for lbl, v in PAPER_CHOICES:
             self.paper.addItem(lbl, v)
         self.paper.setCurrentIndex(max(0, self.paper.findData(s.paper)))
         f.addRow("전체 모음 용지", self.paper)
