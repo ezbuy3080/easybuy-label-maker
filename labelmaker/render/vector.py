@@ -170,7 +170,7 @@ def to_eps(dl: DisplayList, title: str = "") -> str:
         f"%%Title: {title or 'label'}",
         "%%Creator: EASYBUY LABEL MAKER",
         f"%%CreationDate: {_dt.datetime.now():%Y-%m-%d %H:%M:%S}",
-        "%%LanguageLevel: 2",
+        "%%LanguageLevel: 3",
         "%%Pages: 1",
         "%%EndComments",
         "%%BeginProlog",
@@ -229,28 +229,37 @@ def to_eps(dl: DisplayList, title: str = "") -> str:
 
 
 def _eps_image(it: ImageItem) -> list[str]:
-    """PNG/JPG를 EPS에 RGB 이미지로 넣는다(상자 안에 비율 유지, 가운데). 투명 부분은 흰색으로 합성."""
+    """PNG/JPG를 EPS에 이미지로 넣는다(상자 안에 비율 유지, 가운데). 투명 부분은 흰색으로 합성.
+    무채색이면 DeviceGray, 데이터는 Flate 압축 + ASCII85(PostScript Level 3)."""
+    import base64
+    import zlib
+
     from PIL import Image
 
     im = Image.open(it.path)
     im.load()
-    if im.mode in ("RGBA", "LA", "P"):
+    if im.mode in ("RGBA", "LA", "P", "PA"):
         im = im.convert("RGBA")
         bg = Image.new("RGB", im.size, (255, 255, 255))
         bg.paste(im, mask=im.split()[-1])
         im = bg
     else:
         im = im.convert("RGB")
+    r, g, b = im.split()
+    gray = r.tobytes() == g.tobytes() == b.tobytes()
+    if gray:
+        im = r
     iw, ih = im.size
     sc = min(it.w / iw, it.h / ih)
     dw, dh = iw * sc, ih * sc
     x0, y0 = it.x + (it.w - dw) / 2, it.y + (it.h - dh) / 2
-    hexdata = im.tobytes().hex()
-    lines = ["gsave", f"{_f(x0)} {_f(y0)} translate {_f(dw)} {_f(dh)} scale", "/DeviceRGB setcolorspace",
-             f"<< /ImageType 1 /Width {iw} /Height {ih} /BitsPerComponent 8 /Decode [0 1 0 1 0 1] "
-             f"/ImageMatrix [{iw} 0 0 {ih} 0 0] /DataSource currentfile /ASCIIHexDecode filter >> image"]
-    lines += [hexdata[i:i + 128] for i in range(0, len(hexdata), 128)]
-    lines[-1] += ">"
+    data = base64.a85encode(zlib.compress(im.tobytes(), 9)).decode("ascii") + "~>"
+    cs, dec = ("/DeviceGray", "[0 1]") if gray else ("/DeviceRGB", "[0 1 0 1 0 1]")
+    lines = ["gsave", f"{_f(x0)} {_f(y0)} translate {_f(dw)} {_f(dh)} scale", f"{cs} setcolorspace",
+             f"<< /ImageType 1 /Width {iw} /Height {ih} /BitsPerComponent 8 /Decode {dec} "
+             f"/ImageMatrix [{iw} 0 0 {ih} 0 0] /DataSource currentfile /ASCII85Decode filter /FlateDecode filter >> image"]
+    # 줄 맨 앞이 %로 시작하면 DSC 주석으로 오해될 수 있어 공백을 붙인다(ASCII85는 공백 무시)
+    lines += [" " + data[i:i + 127] for i in range(0, len(data), 127)]
     lines.append("grestore")
     return lines
 

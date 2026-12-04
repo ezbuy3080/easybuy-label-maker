@@ -272,7 +272,7 @@ def test_logo_image_in_all_formats(tmp_path):
     assert "data:image/png;base64" in to_svg(dl)
     eps = tmp_path / "a.eps"
     eps.write_text(to_eps(dl), encoding="latin-1")
-    assert "/ASCIIHexDecode filter" in eps.read_text(encoding="latin-1")
+    assert "/ASCII85Decode filter /FlateDecode filter" in eps.read_text(encoding="latin-1")
     res = generate([Product(2, dict(ARCH_VALUES))], {"tag": t}, tmp_path / "o", BatchOptions())
     assert res[0].status == "출력 완료", res[0].errors
     checks = {c.name: c.result for c in res[0].checks}
@@ -285,3 +285,39 @@ def test_logo_image_in_all_formats(tmp_path):
         import numpy as np
         a = np.asarray(PImage.open(png).convert("RGB")).astype(int)
         assert ((a[..., 0] > 200) & (a[..., 1] < 60) & (a[..., 2] < 60)).any()
+
+
+LOGOS = __import__("pathlib").Path(__file__).resolve().parents[1] / "samples" / "logos"
+
+
+def test_import_logo_from_ai_and_vector_pdf(tmp_path):
+    from PIL import Image as PImage
+    from labelmaker.data.logo_import import LogoError, import_logo
+    src = LOGOS / "이지바이_실사이즈보다 큼.ai"
+    before = src.read_bytes()
+    info = import_logo(src, tmp_path / "e.png", dpi=600)
+    assert not info.is_vector and info.raster_px == (294, 118)  # 사용자 AI 안의 로고는 이미지
+    im = PImage.open(info.png)
+    assert im.mode == "RGBA" and im.getextrema()[3][0] == 0  # 투명 배경
+    assert src.read_bytes() == before  # 원본 보존
+    # 벡터 PDF 로고는 벡터로 인식
+    from reportlab.pdfgen import canvas
+    c = canvas.Canvas(str(tmp_path / "v.pdf"), pagesize=(200, 100))
+    c.rect(50, 30, 100, 40, fill=1, stroke=0)
+    c.save()
+    v = import_logo(tmp_path / "v.pdf", tmp_path / "v.png", dpi=300)
+    assert v.is_vector and abs(v.width_mm - 100 / 72 * 25.4) < 0.5
+    with pytest.raises(LogoError):
+        import_logo(tmp_path / "x.txt", tmp_path / "x.png")
+
+
+@pytest.mark.parametrize("name", ["예시_아치형_상품택_EZBUY_40x120", "예시_아치형_상품택_투엘라_40x120"])
+def test_brand_logo_templates(name, tmp_path):
+    t = load_builtin(name)
+    logo = t.element("logo")
+    assert logo.type == "image" and not __import__("os").path.isabs(logo.path)
+    dl = render_label(t, ARCH_VALUES)
+    assert dl.ok, dl.errors()
+    res = generate([Product(2, dict(ARCH_VALUES))], {"tag": t}, tmp_path, BatchOptions())
+    assert res[0].status == "출력 완료", res[0].errors
+    assert all(c.result in (reread.PASS, reread.UNVERIFIED) for c in res[0].checks)

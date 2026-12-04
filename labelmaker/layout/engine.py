@@ -368,15 +368,28 @@ def layout_barcode(el: BarcodeElement, values: dict[str, str], dl: DisplayList) 
     lay.text_bottom = el.y + total_h
 
 
+def resolve_image_path(path: str) -> str:
+    """절대 경로가 아니면 기본 템플릿 폴더 기준(동봉 로고 assets/…)으로 찾는다."""
+    from pathlib import Path
+    from .template import builtin_dir
+    p = Path(path)
+    if not p.is_absolute() and not p.exists():
+        q = builtin_dir() / p
+        if q.exists():
+            return str(q)
+    return str(p)
+
+
 def layout_image(el: ImageElement, dl: DisplayList) -> None:
     from pathlib import Path
     lay = ElementLayout(el.id, Rect(el.x, el.y, el.w, el.h))
     lay.ink = [lay.box]
     dl.layouts[el.id] = lay
-    if not Path(el.path).exists():
+    path = resolve_image_path(el.path)
+    if not Path(path).exists():
         dl.issues.append(LabelIssue("오류", el.id, f"[{el.name}] 이미지 파일이 없습니다: {el.path}"))
         return
-    dl.items.append(ImageItem(el.path, el.x, el.y, el.w, el.h, el.id))
+    dl.items.append(ImageItem(path, el.x, el.y, el.w, el.h, el.id))
 
 
 # ---------------------------------------------------------------- 도형

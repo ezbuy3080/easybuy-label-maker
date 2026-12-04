@@ -405,13 +405,22 @@ class EditorPage(QWidget):
         assets = Path(self.state.store.folder) / "_assets"
         assets.mkdir(parents=True, exist_ok=True)
         h = hashlib.sha1(src.read_bytes()).hexdigest()[:8]
+        if src.suffix.lower() in (".ai", ".pdf"):  # AI·PDF 로고는 고해상도 투명 PNG로 변환(원본은 그대로)
+            from ..data.logo_import import import_logo
+            dst = assets / f"{src.stem}_{h}.png"
+            if not dst.exists():
+                info = import_logo(src, dst)
+                if not info.is_vector and info.raster_px:
+                    QMessageBox.information(self, "로고", f"이 파일의 로고는 벡터가 아니라 {info.raster_px[0]}×{info.raster_px[1]}픽셀 이미지입니다.\n"
+                                            "작게 인쇄하면 괜찮지만, 더 선명하게 하려면 윤곽선(벡터) 로고 파일을 쓰세요.")
+            return str(dst)
         dst = assets / f"{src.stem}_{h}{src.suffix.lower()}"
         if not dst.exists():
             shutil.copy2(src, dst)
         return str(dst)
 
     def add_image(self):
-        f, _ = QFileDialog.getOpenFileName(self, "이미지·로고", "", "이미지 (*.png *.jpg *.jpeg)")
+        f, _ = QFileDialog.getOpenFileName(self, "이미지·로고", "", "로고·이미지 (*.ai *.pdf *.png *.jpg *.jpeg)")
         if f:
             e = ImageElement(self._new_id("image"), self._keep_asset(f), 2, 2, 10, 10)
             self._change("이미지 추가", lambda: self.template.elements.append(e))
@@ -421,7 +430,7 @@ class EditorPage(QWidget):
         if len(ids) != 1:
             QMessageBox.information(self, "로고 교체", "바꿀 로고(또는 글자·이미지 요소)를 하나 선택하세요.")
             return
-        f, _ = QFileDialog.getOpenFileName(self, "새 로고 이미지", "", "이미지 (*.png *.jpg *.jpeg)")
+        f, _ = QFileDialog.getOpenFileName(self, "새 로고 파일", "", "로고 (*.ai *.pdf *.png *.jpg *.jpeg)")
         if f:
             self.replace_with_image(ids[0], f)
 
