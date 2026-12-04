@@ -1,0 +1,88 @@
+"""명령줄 실행(테스트·자동화용). 일반 사용자는 GUI를 사용한다.
+
+예) python -m labelmaker check 상품정보.xls
+    python -m labelmaker generate 상품정보.xls -o 결과 --kinds sticker tag --set 판매가격=39000
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from .data.excel_io import load_workbook
+from .data.mapping import Mapping, auto_detect
+from .data.products import products_from_sheet, summary, validate_products
+from .layout.template import TemplateStore, load_builtin
+from .output.batch import BatchOptions, generate, write_report
+
+DEFAULTS = {"sticker": "기본_가로형_바코드스티커_80x40", "tag": "기본_세로형_상품택"}
+
+
+def _load(args):
+    wb = load_workbook(args.excel)
+    sh = wb.sheet(args.sheet)
+    if args.mapping:
+        m = Mapping.load(args.mapping)
+    else:
+        hr = sh.guess_header_row() if args.header_row is None else args.header_row - 1
+        m = auto_detect(sh.rows[hr], sh.rows[hr + 1: hr + 51])
+        m.header_row = hr
+    products = products_from_sheet(sh, m)
+    for kv in args.set or []:
+        k, v = kv.split("=", 1)
+        for p in products:
+            if not p.get(k):
+                p.set(k, v)
+    validate_products(products)
+    return wb, sh, m, products
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="labelmaker", description="EASYBUY LABEL MAKER 명령줄")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    for name in ("check", "generate"):
+        s = sub.add_parser(name)
+        s.add_argument("excel")
+        s.add_argument("--sheet")
+        s.add_argument("--header-row", type=int, help="헤더 행 번호(1부터)")
+        s.add_argument("--mapping", help="열 매핑 JSON")
+        s.add_argument("--set", action="append", help="빈 값 채우기 예: 판매가격=39000 (테스트용)")
+        if name == "generate":
+            s.add_argument("-o", "--out", required=True)
+            s.add_argument("--kinds", nargs="+", default=["sticker", "tag"], choices=["sticker", "tag"])
+            s.add_argument("--formats", nargs="+", default=["eps", "pdf", "svg", "png"])
+            s.add_argument("--dpi", type=int, default=600)
+            s.add_argument("--template-dir")
+    args = ap.parse_args(argv)
+    wb, sh, m, products = _load(args)
+    print(f"시트: {sh.name}, 헤더 {m.header_row + 1}행")
+    for f, src in m.fields.items():
+        print(f"  {f:6} ← {src.describe()}")
+    for p in products:
+        msgs = " / ".join(i.message for i in p.issues)
+        print(f"{p.row_number:4}행 [{p.status}] {p.barcode} {p.get('상품코드')} {p.get('한글색상')}/{p.get('영문색상')} {p.get('사이즈')} {msgs}")
+    print("요약:", summary(products))
+    if args.cmd == "check":
+        return 0
+    store = TemplateStore(args.template_dir) if args.template_dir else None
+    templates = {k: (store.load(DEFAULTS[k]) if store else load_builtin(DEFAULTS[k])) for k in args.kinds}
+    opts = BatchOptions(formats=tuple(args.formats), png_dpi=args.dpi)
+
+    def prog(done, total, msg):
+        print(f"\r[{done}/{total}] {msg}        ", end="", file=sys.stderr)
+        return True
+
+    out = Path(args.out)
+    records = generate(products, templates, out, opts, prog)
+    print(file=sys.stderr)
+    report = write_report(products, records, out / "매칭결과" / "매칭_오류_보고서.xlsx", Path(args.excel).name)
+    ok = sum(r.status == "출력 완료" for r in records)
+    print(f"출력 완료 {ok} / 전체 {len(records)}. 보고서: {report}")
+    for r in records:
+        if r.status != "출력 완료":
+            print(f"  {r.product.row_number}행 {r.kind} {r.status}: {' / '.join(r.errors)}")
+    return 0 if ok == len(records) else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,179 @@
+"""벡터 출력: SVG, PDF(ReportLab), EPS(직접 작성한 PostScript).
+
+모두 DisplayList(mm, 좌측 상단 원점)를 그대로 옮긴다. 텍스트는 이미 윤곽선이다.
+"""
+from __future__ import annotations
+
+import datetime as _dt
+from pathlib import Path
+
+from ..layout.engine import BarItem, DisplayList, ImageItem, PathItem, RectItem
+
+MM_TO_PT = 72.0 / 25.4
+
+
+def _f(v: float) -> str:
+    s = f"{v:.4f}".rstrip("0").rstrip(".")
+    return s if s not in ("-0", "") else "0"
+
+
+def _hex_to_rgb(c: str) -> tuple[float, float, float]:
+    c = c.lstrip("#")
+    return tuple(int(c[i:i + 2], 16) / 255 for i in (0, 2, 4))
+
+
+# ------------------------------------------------------------------ SVG
+
+def to_svg(dl: DisplayList, title: str = "") -> str:
+    w, h = dl.width_mm, dl.height_mm
+    out = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
+        f'width="{_f(w)}mm" height="{_f(h)}mm" viewBox="0 0 {_f(w)} {_f(h)}">',
+    ]
+    if title:
+        out.append(f"<title>{_xml(title)}</title>")
+    for it in dl.items:
+        if isinstance(it, RectItem):
+            attrs = f'x="{_f(it.x)}" y="{_f(it.y)}" width="{_f(it.w)}" height="{_f(it.h)}"'
+            fill = it.fill or "none"
+            stroke = f' stroke="{it.stroke}" stroke-width="{_f(it.stroke_width)}"' if it.stroke else ""
+            out.append(f'<rect {attrs} fill="{fill}"{stroke}/>')
+        elif isinstance(it, BarItem):
+            out.append(f'<rect x="{_f(it.x)}" y="{_f(it.y)}" width="{_f(it.w)}" height="{_f(it.h)}" fill="{it.color}"/>')
+        elif isinstance(it, PathItem):
+            d = []
+            for op in it.ops:
+                if op[0] == "Z":
+                    d.append("Z")
+                else:
+                    d.append(op[0] + " ".join(_f(v) for v in op[1:]))
+            out.append(f'<path d="{"".join(d)}" fill="{it.color}" fill-rule="nonzero"/>')
+        elif isinstance(it, ImageItem):
+            import base64
+            data = base64.b64encode(Path(it.path).read_bytes()).decode()
+            mime = "image/png" if it.path.lower().endswith(".png") else "image/jpeg"
+            out.append(f'<image x="{_f(it.x)}" y="{_f(it.y)}" width="{_f(it.w)}" height="{_f(it.h)}" '
+                       f'xlink:href="data:{mime};base64,{data}" preserveAspectRatio="xMidYMid meet"/>')
+    out.append("</svg>")
+    return "\n".join(out)
+
+
+def _xml(s: str) -> str:
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+# ------------------------------------------------------------------ PDF
+
+def draw_on_reportlab(c, dl: DisplayList, ox_pt: float = 0.0, oy_pt: float = 0.0) -> None:
+    """ReportLab 캔버스에 그린다. (ox, oy) = 라벨 좌측 하단의 페이지 좌표(pt)."""
+    H = dl.height_mm
+
+    def X(x):
+        return ox_pt + x * MM_TO_PT
+
+    def Y(y):
+        return oy_pt + (H - y) * MM_TO_PT
+
+    for it in dl.items:
+        if isinstance(it, RectItem):
+            if it.fill:
+                c.setFillColorRGB(*_hex_to_rgb(it.fill))
+            if it.stroke:
+                c.setStrokeColorRGB(*_hex_to_rgb(it.stroke))
+                c.setLineWidth(it.stroke_width * MM_TO_PT)
+            c.rect(X(it.x), Y(it.y + it.h), it.w * MM_TO_PT, it.h * MM_TO_PT,
+                   fill=1 if it.fill else 0, stroke=1 if it.stroke else 0)
+        elif isinstance(it, BarItem):
+            c.setFillColorRGB(*_hex_to_rgb(it.color))
+            c.rect(X(it.x), Y(it.y + it.h), it.w * MM_TO_PT, it.h * MM_TO_PT, fill=1, stroke=0)
+        elif isinstance(it, PathItem):
+            c.setFillColorRGB(*_hex_to_rgb(it.color))
+            p = c.beginPath()
+            for op in it.ops:
+                if op[0] == "M":
+                    p.moveTo(X(op[1]), Y(op[2]))
+                elif op[0] == "L":
+                    p.lineTo(X(op[1]), Y(op[2]))
+                elif op[0] == "C":
+                    p.curveTo(X(op[1]), Y(op[2]), X(op[3]), Y(op[4]), X(op[5]), Y(op[6]))
+                elif op[0] == "Z":
+                    p.close()
+            c.drawPath(p, fill=1, stroke=0, fillMode=0)  # 0 = nonzero winding
+        elif isinstance(it, ImageItem):
+            c.drawImage(it.path, X(it.x), Y(it.y + it.h), it.w * MM_TO_PT, it.h * MM_TO_PT,
+                        preserveAspectRatio=True, mask="auto")
+
+
+def write_pdf(dl: DisplayList, path: str | Path, title: str = "") -> None:
+    from reportlab.pdfgen import canvas
+
+    c = canvas.Canvas(str(path), pagesize=(dl.width_mm * MM_TO_PT, dl.height_mm * MM_TO_PT), pageCompression=1)
+    c.setTitle(title or Path(path).stem)
+    c.setCreator("EASYBUY LABEL MAKER")
+    draw_on_reportlab(c, dl)
+    c.showPage()
+    c.save()
+
+
+# ------------------------------------------------------------------ EPS
+
+def to_eps(dl: DisplayList, title: str = "") -> str:
+    W, H = dl.width_mm * MM_TO_PT, dl.height_mm * MM_TO_PT
+    hdr = [
+        "%!PS-Adobe-3.0 EPSF-3.0",
+        f"%%BoundingBox: 0 0 {int(round(W))} {int(round(H))}",
+        f"%%HiResBoundingBox: 0 0 {_f(W)} {_f(H)}",
+        f"%%Title: {title or 'label'}",
+        "%%Creator: EASYBUY LABEL MAKER",
+        f"%%CreationDate: {_dt.datetime.now():%Y-%m-%d %H:%M:%S}",
+        "%%LanguageLevel: 2",
+        "%%Pages: 1",
+        "%%EndComments",
+        "%%BeginProlog",
+        "/m {moveto} bind def /l {lineto} bind def /c {curveto} bind def /h {closepath} bind def",
+        "/re {4 2 roll moveto 1 index 0 rlineto 0 exch rlineto neg 0 rlineto closepath} bind def",
+        "%%EndProlog",
+        "%%Page: 1 1",
+        "gsave",
+        # mm 좌표계, 좌측 상단 원점, y 아래쪽
+        f"0 {_f(H)} translate {_f(MM_TO_PT)} {_f(-MM_TO_PT)} scale",
+    ]
+    body = []
+    for it in dl.items:
+        if isinstance(it, RectItem):
+            if it.fill:
+                body.append("%s %s %s setrgbcolor" % tuple(_f(v) for v in _hex_to_rgb(it.fill)))
+                body.append(f"newpath {_f(it.x)} {_f(it.y)} {_f(it.w)} {_f(it.h)} re fill")
+            if it.stroke:
+                body.append("%s %s %s setrgbcolor" % tuple(_f(v) for v in _hex_to_rgb(it.stroke)))
+                body.append(f"{_f(it.stroke_width)} setlinewidth newpath {_f(it.x)} {_f(it.y)} {_f(it.w)} {_f(it.h)} re stroke")
+        elif isinstance(it, BarItem):
+            body.append("%s %s %s setrgbcolor" % tuple(_f(v) for v in _hex_to_rgb(it.color)))
+            body.append(f"newpath {_f(it.x)} {_f(it.y)} {_f(it.w)} {_f(it.h)} re fill")
+        elif isinstance(it, PathItem):
+            body.append("%s %s %s setrgbcolor" % tuple(_f(v) for v in _hex_to_rgb(it.color)))
+            body.append("newpath")
+            line = []
+            for op in it.ops:
+                if op[0] == "Z":
+                    line.append("h")
+                else:
+                    line.append(" ".join(_f(v) for v in op[1:]) + " " + op[0].lower())
+                if len(line) >= 6:
+                    body.append(" ".join(line)); line = []
+            if line:
+                body.append(" ".join(line))
+            body.append("fill")
+        elif isinstance(it, ImageItem):
+            body.append("% 이미지 요소는 EPS 출력에서 지원 예정(현재 생략)")
+    tail = ["grestore", "showpage", "%%Trailer", "%%EOF"]
+    return "\n".join(hdr + body + tail) + "\n"
+
+
+def write_eps(dl: DisplayList, path: str | Path, title: str = "") -> None:
+    Path(path).write_text(to_eps(dl, title), encoding="latin-1", errors="replace")
+
+
+def write_svg(dl: DisplayList, path: str | Path, title: str = "") -> None:
+    Path(path).write_text(to_svg(dl, title), encoding="utf-8")

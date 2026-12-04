@@ -1,0 +1,157 @@
+import copy
+
+import pytest
+
+from labelmaker.data.products import Product, validate_products
+from labelmaker.layout.engine import render_label
+from labelmaker.layout.fonts import PT_TO_MM, get_font
+from labelmaker.layout.template import Template, TemplateStore, TemplateStoreError, load_builtin
+from labelmaker.output.batch import BatchOptions, file_stem, generate, unique_path, write_report
+from labelmaker.verify import reread
+
+STICKER, TAG = "기본_가로형_바코드스티커_80x40", "기본_세로형_상품택"
+SAMPLE_VALUES = {"상품명": "투엘라 여성 에어로나 메쉬 라운드 반팔 티셔츠", "상품코드": "W8ST17", "한글색상": "네온라임",
+                 "영문색상": "LIME", "사이즈": "XL", "판매가격": "39000", "바코드번호": "8800428137614"}
+DESIGN_STICKER = {"상품명": "여성 엘로아 소로나 반바지", "상품코드": "W8SS02", "한글색상": "웜그레이",
+                  "영문색상": "WARM GRAY", "사이즈": "S", "바코드번호": "8800428136648"}
+DESIGN_TAG = {"상품명": "남성 윈터하이브 폴라플리스 반집업 티셔츠", "상품코드": "M6WT03", "한글색상": "블랙",
+              "영문색상": "BLACK", "사이즈": "95", "판매가격": "119000", "바코드번호": "8800409591084"}
+
+
+def test_builtin_template_specs():
+    st, tg = load_builtin(STICKER), load_builtin(TAG)
+    assert (st.width_mm, st.height_mm) == (80, 40)
+    assert (tg.width_mm, tg.height_mm) == (35, 70)  # 사용자 확인 2026-12-04
+    sizes = {e.id: e.size_pt for e in st.elements if e.type == "text"}
+    assert sizes == {"name": 12, "code": 9, "color_ko": 21, "color_en": 11, "size": 25.5}
+    assert st.element("barcode").width_mm == pytest.approx(37.29)
+    assert st.element("barcode").digit_size_pt == 7.7
+    tsz = {e.id: e.size_pt for e in tg.elements if e.type == "text"}
+    assert tsz["size"] == 27 and all(v == 8 for k, v in tsz.items() if k != "size")
+    assert tg.element("barcode").width_mm == pytest.approx(30.5)
+    assert all(e.font == "NanumBarunGothic Bold" for e in st.elements + tg.elements if e.type == "text")
+
+
+@pytest.mark.parametrize("tname,values", [(STICKER, SAMPLE_VALUES), (STICKER, DESIGN_STICKER), (TAG, SAMPLE_VALUES), (TAG, DESIGN_TAG)])
+def test_default_templates_render_and_reread(tname, values):
+    dl = render_label(load_builtin(tname), values)
+    assert dl.ok, dl.errors()
+    assert all(c.result == reread.PASS for c in reread.check_structure(dl))
+    assert reread.reread_displaylist(dl, 600).result == reread.PASS
+
+
+def test_font_size_is_exact():
+    """지정 pt가 그대로 쓰였는지: 'S' 글리프 높이 = 글꼴 단위 높이 × pt 환산."""
+    dl = render_label(load_builtin(STICKER), DESIGN_STICKER)
+    f = get_font("NanumBarunGothic Bold")
+    lay = dl.layouts["size"]
+    assert lay.size_pt_used == 25.5
+    g = f.tt["glyf"][f.glyph_name("S")]
+    expect_h = (g.yMax - g.yMin) * 25.5 * PT_TO_MM / f.upm
+    assert lay.ink[0].h == pytest.approx(expect_h, rel=0.02)
+
+
+def test_overflow_blocks_instead_of_shrinking():
+    v = dict(SAMPLE_VALUES, 상품명="투엘라 여성 에어로나 메쉬 라운드 반팔 티셔츠 아주 긴 이름 추가 테스트")
+    dl = render_label(load_builtin(STICKER), v)
+    assert not dl.ok
+    assert any("넘침" in e or "초과" in e for e in dl.errors())
+    assert dl.layouts["name"].size_pt_used == 12
+
+
+def test_auto_shrink_only_when_enabled():
+    t = load_builtin(STICKER)
+    t.element("name").auto_shrink = True
+    t.element("name").min_size_pt = 9
+    v = dict(SAMPLE_VALUES, 상품명="투엘라 여성 에어로나 메쉬 라운드 반팔 티셔츠 추가")
+    dl = render_label(t, v)
+    assert dl.ok, dl.errors()
+    assert dl.layouts["name"].size_pt_used < 12
+    assert any("자동 축소" in i.message for i in dl.issues)
+
+
+def test_missing_field_blocks():
+    v = dict(SAMPLE_VALUES, 판매가격="")
+    dl = render_label(load_builtin(TAG), v)
+    assert not dl.ok and any("판매가격" in e for e in dl.errors())
+    assert render_label(load_builtin(STICKER), v).ok  # 스티커는 가격 불필요
+
+
+def test_missing_font_is_not_substituted():
+    t = load_builtin(STICKER)
+    t.element("name").font = "없는글꼴 Bold"
+    dl = render_label(t, SAMPLE_VALUES)
+    assert not dl.ok and any("글꼴" in e for e in dl.errors())
+
+
+def test_overlap_with_barcode_detected():
+    t = load_builtin(STICKER)
+    t.element("barcode").x = 20  # 한글색상 위로 이동
+    dl = render_label(t, SAMPLE_VALUES)
+    assert any("겹칩니다" in e for e in dl.errors())
+
+
+def test_too_small_barcode_rejected():
+    t = load_builtin(TAG)
+    t.element("barcode").width_mm = 29.0
+    dl = render_label(t, SAMPLE_VALUES)
+    assert any("최소 규격" in e for e in dl.errors())
+
+
+def test_bad_barcode_blocks_output():
+    dl = render_label(load_builtin(STICKER), dict(SAMPLE_VALUES, 바코드번호="8800428137615"))
+    assert not dl.ok and dl.barcode_geometry is None
+
+
+def test_template_json_roundtrip():
+    t = load_builtin(TAG)
+    t2 = Template.from_json(t.to_json())
+    assert t2.to_dict() == t.to_dict()
+
+
+def test_template_store_protects_builtin(tmp_path):
+    s = TemplateStore(tmp_path)
+    t = s.load(STICKER)
+    with pytest.raises(TemplateStoreError):
+        s.save(t, overwrite=True)
+    with pytest.raises(TemplateStoreError):
+        s.delete(STICKER)
+    c = t.clone("내_스티커")
+    c.element("name").size_pt = 11
+    s.save(c)
+    assert "내_스티커" in s.names()
+    with pytest.raises(TemplateStoreError):
+        s.save(copy.deepcopy(c))  # 같은 이름 임의 덮어쓰기 금지
+    s.save(c, overwrite=True)
+    assert s.load("내_스티커").version == 2
+    assert list((tmp_path / "_backup").glob("내_스티커_*.json"))
+    assert s.load(STICKER).element("name").size_pt == 12  # 기본은 그대로
+
+
+def test_unique_path_never_overwrites(tmp_path):
+    f = tmp_path / "a.pdf"
+    f.write_text("x")
+    assert unique_path(f).name == "a_2.pdf"
+
+
+def test_batch_generates_and_blocks(tmp_path):
+    good = Product(2, dict(SAMPLE_VALUES))
+    bad = Product(3, dict(SAMPLE_VALUES, 바코드번호="8800428137615", 사이즈="M"))
+    noprice = Product(4, dict(SAMPLE_VALUES, 판매가격="", 바코드번호="8800428137607", 사이즈="L"))
+    ps = [good, bad, noprice]
+    validate_products(ps)
+    recs = generate(ps, {"sticker": load_builtin(STICKER), "tag": load_builtin(TAG)}, tmp_path, BatchOptions())
+    st = {(r.product.row_number, r.kind): r for r in recs}
+    assert st[(2, "sticker")].status == "출력 완료" and st[(2, "tag")].status == "출력 완료"
+    assert st[(3, "sticker")].status == "출력 차단" and not st[(3, "sticker")].files
+    assert st[(4, "sticker")].status == "출력 완료" and st[(4, "tag")].status == "출력 차단"
+    files = st[(2, "sticker")].files
+    assert {f.suffix for f in files} == {".eps", ".pdf", ".svg", ".png"}
+    assert files[0].parent.parent.parent.name == "바코드스티커"
+    assert file_stem(good) == "W8ST17_투엘라여성에어로나메쉬라운드반팔티셔츠_LIME_XL_8800428137614"
+    checks = {c.name: c.result for c in st[(2, "sticker")].checks}
+    for k in ("재판독(PDF 파일)", "재판독(SVG 파일)", "재판독(PNG 파일)"):
+        assert checks[k] == reread.PASS
+    assert checks["재판독(EPS 파일)"] in (reread.PASS, reread.UNVERIFIED)  # Ghostscript 없으면 미검증
+    rep = write_report(ps, recs, tmp_path / "r.xlsx")
+    assert rep.exists()
