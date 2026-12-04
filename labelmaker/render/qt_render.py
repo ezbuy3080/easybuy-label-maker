@@ -22,7 +22,7 @@ def build_path(it: PathItem, scale: float = 1.0, ox: float = 0.0, oy: float = 0.
     from PySide6.QtGui import QPainterPath
 
     p = QPainterPath()
-    p.setFillRule(Qt.WindingFill)
+    p.setFillRule(Qt.OddEvenFill if getattr(it, "evenodd", False) else Qt.WindingFill)
     for op in it.ops:
         k = op[0]
         if k == "M":

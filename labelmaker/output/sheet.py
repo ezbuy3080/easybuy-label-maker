@@ -144,7 +144,7 @@ def page_displaylist(lay: "SheetLayout", page: list[Placement], opts: SheetOptio
                 d["x"], d["y"] = it.x + dx, it.y + dy
                 out.items.append(type(it)(**d))
             elif isinstance(it, PathItem):
-                out.items.append(PathItem(_shift_ops(it.ops, dx, dy), it.color, it.element_id))
+                out.items.append(PathItem(_shift_ops(it.ops, dx, dy), it.color, it.element_id, it.evenodd))
             elif isinstance(it, ShapeItem):
                 out.items.append(ShapeItem(_shift_ops(it.ops, dx, dy), it.fill, it.stroke, it.stroke_width, it.role, it.element_id))
         if opts.outline:

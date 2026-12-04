@@ -300,6 +300,21 @@ def test_import_logo_from_ai_and_vector_pdf(tmp_path):
     im = PImage.open(info.png)
     assert im.mode == "RGBA" and im.getextrema()[3][0] == 0  # 투명 배경
     assert src.read_bytes() == before  # 원본 보존
+    # 사용자 벡터 AI(행택 로고): 윤곽선 추출, PDF 렌더와 픽셀 비교
+    vinfo = import_logo(LOGOS / "투엘라 행택 로고.ai", tmp_path / "t.png", dpi=150)
+    assert vinfo.is_vector and vinfo.vector and vinfo.vector.exists()
+    from labelmaker.data.logo_import import load_vector_logo
+    from labelmaker.layout.engine import DisplayList, layout_image
+    from labelmaker.layout.template import ImageElement
+    from labelmaker.render.qt_render import image_to_numpy_gray, render_image
+    import numpy as np
+    v = load_vector_logo(vinfo.vector)
+    dl = DisplayList(v["width_mm"], v["height_mm"], "#FFFFFF")
+    layout_image(ImageElement("l", str(vinfo.vector), 0, 0, v["width_mm"], v["height_mm"]), dl)
+    ours = image_to_numpy_gray(render_image(dl, 150)).astype(int)
+    ref = PImage.alpha_composite(PImage.new("RGBA", PImage.open(vinfo.png).size, "white"), PImage.open(vinfo.png)).convert("L")
+    ref = np.asarray(ref.resize((ours.shape[1], ours.shape[0]))).astype(int)
+    assert (np.abs(ours - ref) > 128).mean() < 0.01
     # 벡터 PDF 로고는 벡터로 인식
     from reportlab.pdfgen import canvas
     c = canvas.Canvas(str(tmp_path / "v.pdf"), pagesize=(200, 100))
@@ -315,9 +330,14 @@ def test_import_logo_from_ai_and_vector_pdf(tmp_path):
 def test_brand_logo_templates(name, tmp_path):
     t = load_builtin(name)
     logo = t.element("logo")
-    assert logo.type == "image" and not __import__("os").path.isabs(logo.path)
+    assert logo.type == "image" and not __import__("os").path.isabs(logo.path) and logo.path.endswith(".json")
     dl = render_label(t, ARCH_VALUES)
     assert dl.ok, dl.errors()
+    from labelmaker.layout.engine import ImageItem, PathItem
+    paths = [it for it in dl.items if isinstance(it, PathItem) and it.element_id == "logo"]
+    assert paths and not any(isinstance(it, ImageItem) for it in dl.items)  # 로고는 벡터 윤곽선
+    xs = [v for it in paths for op in it.ops if op[0] != "Z" for v in op[1::2]]
+    assert min(xs) >= logo.x - 1e-6 and max(xs) <= logo.x + logo.w + 1e-6
     res = generate([Product(2, dict(ARCH_VALUES))], {"tag": t}, tmp_path, BatchOptions())
     assert res[0].status == "출력 완료", res[0].errors
     assert all(c.result in (reread.PASS, reread.UNVERIFIED) for c in res[0].checks)

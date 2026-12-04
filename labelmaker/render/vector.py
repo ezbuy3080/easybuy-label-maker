@@ -55,7 +55,7 @@ def to_svg(dl: DisplayList, title: str = "") -> str:
                     d.append("Z")
                 else:
                     d.append(op[0] + " ".join(_f(v) for v in op[1:]))
-            out.append(f'<path d="{"".join(d)}" fill="{it.color}" fill-rule="nonzero"/>')
+            out.append(f'<path d="{"".join(d)}" fill="{it.color}" fill-rule="{"evenodd" if it.evenodd else "nonzero"}"/>')
         elif isinstance(it, ShapeItem):
             if it.role == "guide":
                 continue
@@ -115,7 +115,7 @@ def draw_on_reportlab(c, dl: DisplayList, ox_pt: float = 0.0, oy_pt: float = 0.0
                     p.curveTo(X(op[1]), Y(op[2]), X(op[3]), Y(op[4]), X(op[5]), Y(op[6]))
                 elif op[0] == "Z":
                     p.close()
-            c.drawPath(p, fill=1, stroke=0, fillMode=0)  # 0 = nonzero winding
+            c.drawPath(p, fill=1, stroke=0, fillMode=1 if it.evenodd else 0)  # 0 = nonzero winding, 1 = even-odd
         elif isinstance(it, ShapeItem):
             if it.role == "guide":
                 continue
@@ -207,7 +207,7 @@ def to_eps(dl: DisplayList, title: str = "") -> str:
                     body.append(" ".join(line)); line = []
             if line:
                 body.append(" ".join(line))
-            body.append("fill")
+            body.append("eofill" if it.evenodd else "fill")
         elif isinstance(it, ShapeItem):
             if it.role == "guide":
                 continue

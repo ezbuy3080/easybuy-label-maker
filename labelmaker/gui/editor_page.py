@@ -408,8 +408,13 @@ class EditorPage(QWidget):
         if src.suffix.lower() in (".ai", ".pdf"):  # AI·PDF 로고는 고해상도 투명 PNG로 변환(원본은 그대로)
             from ..data.logo_import import import_logo
             dst = assets / f"{src.stem}_{h}.png"
+            vec = dst.with_suffix(".json")
+            if vec.exists():
+                return str(vec)
             if not dst.exists():
                 info = import_logo(src, dst)
+                if info.vector:  # 윤곽선(벡터) 로고는 벡터 그대로 출력
+                    return str(info.vector)
                 if not info.is_vector and info.raster_px:
                     QMessageBox.information(self, "로고", f"이 파일의 로고는 벡터가 아니라 {info.raster_px[0]}×{info.raster_px[1]}픽셀 이미지입니다.\n"
                                             "작게 인쇄하면 괜찮지만, 더 선명하게 하려면 윤곽선(벡터) 로고 파일을 쓰세요.")

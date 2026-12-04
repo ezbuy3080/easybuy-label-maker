@@ -15,11 +15,97 @@ class LogoError(ValueError):
 
 @dataclass
 class LogoInfo:
-    png: Path
+    png: Path  # 미리보기·래스터용 PNG(벡터 로고도 함께 만든다)
     width_mm: float  # 원본 파일의 그림 크기
     height_mm: float
     is_vector: bool  # 경로(벡터)만으로 되어 있는지
     raster_px: tuple[int, int] | None  # 이미지 로고면 원본 픽셀 크기
+    vector: Path | None = None  # 벡터 로고 JSON(윤곽선 그대로 출력). 템플릿에는 이것을 쓴다
+
+
+_VCACHE: dict = {}
+
+
+def load_vector_logo(path: str | Path) -> dict:
+    import json
+    p = Path(path)
+    key = (str(p), p.stat().st_mtime)
+    if key not in _VCACHE:
+        d = json.loads(p.read_text(encoding="utf-8"))
+        if d.get("kind") != "vector_logo":
+            raise LogoError("벡터 로고 파일 형식이 아닙니다.")
+        _VCACHE[key] = d
+    return _VCACHE[key]
+
+
+def extract_vector(src: str | Path) -> dict | None:
+    """PDF 호환 AI·PDF의 첫 쪽이 채운 경로(벡터)로만 되어 있으면 윤곽선을 mm 좌표(그림 영역 좌측 상단 원점, y 아래쪽)로 꺼낸다.
+    글자·이미지·선(stroke)이 섞여 있으면 None(이 경우 고해상도 PNG로 처리)."""
+    import ctypes as C
+
+    import pypdfium2 as pdfium
+    import pypdfium2.raw as raw
+
+    PT = 25.4 / 72.0
+    doc = pdfium.PdfDocument(str(src))
+    try:
+        page = doc[0]
+        objs = list(page.get_objects(max_depth=10))
+        if not objs or any(o.type != raw.FPDF_PAGEOBJ_PATH for o in objs):
+            return None
+        if any(o.level > 0 for o in objs):  # 폼 안의 경로는 부모 변환까지 계산해야 하므로 PNG로 처리
+            return None
+        boxes = [o.get_bounds() for o in objs]
+        l, b = min(x[0] for x in boxes), min(x[1] for x in boxes)
+        r, t = max(x[2] for x in boxes), max(x[3] for x in boxes)
+        paths = []
+        for o in objs:
+            h = o.raw
+            fm, st = C.c_int(), C.c_int()
+            raw.FPDFPath_GetDrawMode(h, C.byref(fm), C.byref(st))
+            if st.value:
+                return None  # 선(stroke) 로고는 굵기 변환이 필요하므로 PNG로 처리
+            if fm.value == 0:
+                continue  # 채우지 않는 경로(클리핑·보이지 않음)
+            R, G, B, A = (C.c_uint() for _ in range(4))
+            raw.FPDFPageObj_GetFillColor(h, C.byref(R), C.byref(G), C.byref(B), C.byref(A))
+            if A.value == 0:
+                continue
+            a, bb, c, d, e, f = o.get_matrix().get()
+
+            def tr(x, y):
+                X, Y = a * x + c * y + e, bb * x + d * y + f
+                return round((X - l) * PT, 4), round((t - Y) * PT, 4)
+
+            ops, pend = [], []
+            for i in range(raw.FPDFPath_CountSegments(h)):
+                seg = raw.FPDFPath_GetPathSegment(h, i)
+                x, y = C.c_float(), C.c_float()
+                raw.FPDFPathSegment_GetPoint(seg, C.byref(x), C.byref(y))
+                kind = raw.FPDFPathSegment_GetType(seg)
+                pt = tr(x.value, y.value)
+                if kind == raw.FPDF_SEGMENT_MOVETO:
+                    ops.append(("M", *pt))
+                elif kind == raw.FPDF_SEGMENT_LINETO:
+                    ops.append(("L", *pt))
+                elif kind == raw.FPDF_SEGMENT_BEZIERTO:
+                    pend += pt
+                    if len(pend) == 6:
+                        ops.append(("C", *pend))
+                        pend = []
+                else:
+                    return None
+                if raw.FPDFPathSegment_GetClose(seg):
+                    ops.append(("Z",))
+            if ops:
+                paths.append({"ops": ops, "color": "#%02X%02X%02X" % (R.value, G.value, B.value),
+                              "evenodd": fm.value == raw.FPDF_FILLMODE_ALTERNATE})
+        if not paths:
+            return None
+        return {"kind": "vector_logo", "source": Path(src).name, "width_mm": round((r - l) * PT, 4),
+                "height_mm": round((t - b) * PT, 4), "paths": paths}
+    finally:
+        doc.close()
 
 
 def import_logo(src: str | Path, out_png: str | Path, dpi: int = 1200) -> LogoInfo:
@@ -58,7 +144,14 @@ def import_logo(src: str | Path, out_png: str | Path, dpi: int = 1200) -> LogoIn
         types = {o.type for o in objs}
         imgs = [o for o in objs if o.type == raw.FPDF_PAGEOBJ_IMAGE]
         rp = imgs[0].get_px_size() if len(imgs) == 1 else None
-        return LogoInfo(out_png, (r - l) / 72 * 25.4, (t - b) / 72 * 25.4,
-                        types <= {raw.FPDF_PAGEOBJ_PATH, raw.FPDF_PAGEOBJ_FORM}, rp)
+        is_vec = types <= {raw.FPDF_PAGEOBJ_PATH, raw.FPDF_PAGEOBJ_FORM}
     finally:
         doc.close()
+    vec_path = None
+    if is_vec:
+        v = extract_vector(src)
+        if v is not None:
+            import json
+            vec_path = out_png.with_suffix(".json")
+            vec_path.write_text(json.dumps(v, ensure_ascii=False), encoding="utf-8")
+    return LogoInfo(out_png, (r - l) / 72 * 25.4, (t - b) / 72 * 25.4, is_vec, rp, vec_path)

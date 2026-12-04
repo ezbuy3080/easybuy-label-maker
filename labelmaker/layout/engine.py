@@ -49,6 +49,7 @@ class PathItem:
     ops: list[tuple]  # ('M',x,y) ('L',x,y) ('C',x1,y1,x2,y2,x,y) ('Z',) — mm, y 아래쪽
     color: str = "#000000"
     element_id: str = ""
+    evenodd: bool = False  # 채우기 규칙(기본 nonzero). 벡터 로고에서 사용
 
 
 @dataclass
@@ -388,6 +389,21 @@ def layout_image(el: ImageElement, dl: DisplayList) -> None:
     path = resolve_image_path(el.path)
     if not Path(path).exists():
         dl.issues.append(LabelIssue("오류", el.id, f"[{el.name}] 이미지 파일이 없습니다: {el.path}"))
+        return
+    if path.lower().endswith(".json"):  # 벡터 로고(AI·PDF에서 가져온 윤곽선): 비율 유지, 상자 가운데
+        from ..data.logo_import import load_vector_logo
+        try:
+            v = load_vector_logo(path)
+        except Exception as ex:  # noqa: BLE001
+            dl.issues.append(LabelIssue("오류", el.id, f"[{el.name}] 벡터 로고를 읽을 수 없습니다: {ex}"))
+            return
+        sc = min(el.w / v["width_mm"], el.h / v["height_mm"])
+        ox = el.x + (el.w - v["width_mm"] * sc) / 2
+        oy = el.y + (el.h - v["height_mm"] * sc) / 2
+        for pth in v["paths"]:
+            ops = [op if op[0] == "Z" else (op[0], *[(ox + c * sc) if i % 2 == 0 else (oy + c * sc)
+                                                    for i, c in enumerate(op[1:])]) for op in pth["ops"]]
+            dl.items.append(PathItem(ops, pth["color"], el.id, pth.get("evenodd", False)))
         return
     dl.items.append(ImageItem(path, el.x, el.y, el.w, el.h, el.id))
 
