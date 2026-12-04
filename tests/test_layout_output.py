@@ -155,3 +155,31 @@ def test_batch_generates_and_blocks(tmp_path):
     assert checks["재판독(EPS 파일)"] in (reread.PASS, reread.UNVERIFIED)  # Ghostscript 없으면 미검증
     rep = write_report(ps, recs, tmp_path / "r.xlsx")
     assert rep.exists()
+
+
+def test_auto_tighten_keeps_size():
+    t = load_builtin(TAG)
+    e = t.element("name_value")
+    e.max_lines, e.h = 2, 7.8
+    e.auto_tighten, e.min_letter_spacing_pt = True, -0.4
+    v = dict(SAMPLE_VALUES, 상품명="투엘라 여성 에어로나 메쉬 반팔")
+    dl = render_label(t, v)
+    lay = dl.layouts["name_value"]
+    assert lay.size_pt_used == 8  # 크기는 그대로
+    # 기본 자간으로는 2줄에 안 들어가지만 자간 조정 후 들어가면 통과, 아니면 차단(축소 없음)
+    assert dl.ok or any("넘침" in x for x in dl.errors())
+    e.auto_shrink, e.min_size_pt = False, 6.5
+    dl2 = render_label(t, SAMPLE_VALUES)
+    assert not dl2.ok and dl2.layouts["name_value"].size_pt_used == 8
+
+
+def test_tighten_then_shrink_order():
+    t = load_builtin(TAG)
+    e = t.element("name_value")
+    e.max_lines, e.h = 2, 7.8
+    e.auto_tighten, e.min_letter_spacing_pt = True, -0.3
+    e.auto_shrink, e.min_size_pt = True, 6.5
+    dl = render_label(t, SAMPLE_VALUES)
+    lay = dl.layouts["name_value"]
+    assert dl.ok, dl.errors()
+    assert lay.letter_spacing_used == -0.3 and lay.size_pt_used == 6.75

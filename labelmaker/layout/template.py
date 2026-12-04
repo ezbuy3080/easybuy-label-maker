@@ -38,6 +38,8 @@ class TextElement:
     wrap: bool = True
     max_lines: int = 1
     first_line_indent: float = 0.0  # 첫 줄만 오른쪽으로 들여쓰기(mm). 둘째 줄부터 영역 전체 폭 사용
+    auto_tighten: bool = False  # 넘치면 자간을 먼저 줄임(글자 크기 유지)
+    min_letter_spacing_pt: float = -0.5
     auto_shrink: bool = False  # 사용자가 명시적으로 켠 경우에만 축소
     min_size_pt: float = 6.0
     visible: bool = True

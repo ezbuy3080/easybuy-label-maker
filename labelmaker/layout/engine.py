@@ -98,6 +98,7 @@ class ElementLayout:
     ink: list[Rect] = field(default_factory=list)  # 실제 그려진 영역(겹침 검사용)
     text_bottom: float = 0.0  # y_after 기준
     size_pt_used: float = 0.0
+    letter_spacing_used: float = 0.0
 
 
 @dataclass
@@ -233,17 +234,40 @@ def layout_text(el: TextElement, values: dict[str, str], dl: DisplayList, y_over
     if miss_ch:
         dl.issues.append(LabelIssue("오류", el.id, f"[{label}] 글꼴에 없는 글자: {' '.join(miss_ch)}"))
 
-    size = el.size_pt
-    while True:
-        lines = wrap_text(text, font, size, el.letter_spacing_pt, el.w, el.wrap, el.first_line_indent)
-        lh = size * PT_TO_MM * el.line_spacing
-        widest = max(font.text_width_mm(l, size, el.letter_spacing_pt) + (el.first_line_indent if i == 0 else 0.0)
-                     for i, l in enumerate(lines))
-        fits = len(lines) <= el.max_lines and len(lines) * lh <= el.h + 0.01 and widest <= el.w + 0.01
-        if fits or not el.auto_shrink or size - 0.25 < el.min_size_pt - EPS:
-            break
-        size = round(size - 0.25, 2)
+    def attempt(sz: float, ls: float):
+        ln = wrap_text(text, font, sz, ls, el.w, el.wrap, el.first_line_indent)
+        lh_ = sz * PT_TO_MM * el.line_spacing
+        wd = max(font.text_width_mm(l, sz, ls) + (el.first_line_indent if i == 0 else 0.0) for i, l in enumerate(ln))
+        ok = len(ln) <= el.max_lines and len(ln) * lh_ <= el.h + 0.01 and wd <= el.w + 0.01
+        return ok, ln, lh_, wd
+
+    size, ls = el.size_pt, el.letter_spacing_pt
+    fits, lines, lh, widest = attempt(size, ls)
+    # 1) 자간 먼저(글자 크기 유지)
+    if not fits and el.auto_tighten:
+        t = ls
+        while t - 0.05 >= el.min_letter_spacing_pt - EPS:
+            t = round(t - 0.05, 2)
+            ok, ln, l_h, wd = attempt(size, t)
+            if ok:
+                fits, lines, lh, widest, ls = ok, ln, l_h, wd, t
+                break
+        else:
+            if el.auto_shrink:
+                ls = el.min_letter_spacing_pt
+    # 2) 그래도 넘치고 명시적으로 허용한 경우에만 크기 축소
+    if not fits and el.auto_shrink:
+        sz = size
+        while sz - 0.25 >= el.min_size_pt - EPS:
+            sz = round(sz - 0.25, 2)
+            ok, ln, l_h, wd = attempt(sz, ls)
+            if ok:
+                fits, lines, lh, widest, size = ok, ln, l_h, wd, sz
+                break
     lay.size_pt_used = size
+    lay.letter_spacing_used = ls
+    if ls != el.letter_spacing_pt and fits:
+        dl.issues.append(LabelIssue("경고", el.id, f"[{label}] 자간 자동 조정: {el.letter_spacing_pt}pt → {ls}pt"))
     if size != el.size_pt:
         dl.issues.append(LabelIssue("경고", el.id, f"[{label}] 자동 축소 적용: {el.size_pt}pt → {size}pt"))
     if len(lines) > el.max_lines:
@@ -260,7 +284,7 @@ def layout_text(el: TextElement, values: dict[str, str], dl: DisplayList, y_over
     all_ops: list[tuple] = []
     for i, line in enumerate(lines):
         baseline = top + i * lh + (lh - (asc + desc)) / 2 + asc
-        lw = font.text_width_mm(line, size, el.letter_spacing_pt)
+        lw = font.text_width_mm(line, size, ls)
         if i == 0 and el.first_line_indent:
             lw += el.first_line_indent
         gap = 0.0
@@ -275,7 +299,7 @@ def layout_text(el: TextElement, values: dict[str, str], dl: DisplayList, y_over
             x = el.x
         if i == 0 and el.first_line_indent and el.align in ("left", "distribute"):
             x += el.first_line_indent
-        ops, bounds = draw_line(font, line, x, baseline, size, el.letter_spacing_pt, gap)
+        ops, bounds = draw_line(font, line, x, baseline, size, ls, gap)
         all_ops += ops
         if bounds:
             lay.ink.append(bounds)

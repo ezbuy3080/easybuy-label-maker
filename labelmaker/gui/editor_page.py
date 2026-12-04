@@ -544,6 +544,8 @@ class EditorPage(QWidget):
                      ("wrap", "자동 줄바꿈", QCheckBox()),
                      ("max_lines", "최대 줄 수", mx),
                      ("first_line_indent", "첫 줄 들여쓰기", self._spin(e.first_line_indent, 0, 100, 0.1, 2, " mm")),
+                     ("auto_tighten", "넘치면 자간 먼저 줄이기", QCheckBox()),
+                     ("min_letter_spacing_pt", "자간 최소값", self._spin(e.min_letter_spacing_pt, -5, 0, 0.05, 2, " pt")),
                      ("auto_shrink", "넘치면 자동 축소(명시적 허용)", QCheckBox()),
                      ("min_size_pt", "자동 축소 최소 크기", self._spin(e.min_size_pt, 2, 200, 0.5, 1, " pt")),
                      ("locked", "위치 잠금", QCheckBox())]
