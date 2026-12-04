@@ -35,6 +35,8 @@ class AppState(QObject):
         self.current_index: int = -1
         self.store = TemplateStore(template_dir or (data_dir() / "templates"))
         self.active_templates: dict[str, str] = dict(DEFAULT_TEMPLATES)
+        self.job_path: Path | None = None
+        self.history: list[dict] = []
 
     # 상품 --------------------------------------------------------------
     def set_products(self, products: list[Product]) -> None:
@@ -61,6 +63,23 @@ class AppState(QObject):
 
     def summary(self) -> dict[str, int]:
         return summary(self.products)
+
+    # 작업 ---------------------------------------------------------------
+    def to_job(self):
+        from ..data.job import Job
+        return Job(name=self.job_path.stem if self.job_path else "", sheet=self.sheet_name,
+                   excel_path=str(self.workbook.path) if self.workbook else "", mapping=self.mapping,
+                   products=self.products, active_templates=dict(self.active_templates), history=list(self.history))
+
+    def apply_job(self, job) -> None:
+        self.mapping = job.mapping
+        self.sheet_name = job.sheet
+        self.history = list(job.history)
+        for k, v in job.active_templates.items():
+            if v in self.store.names():
+                self.active_templates[k] = v
+        self.set_products(job.products)
+        self.templates_changed.emit()
 
     # 템플릿 ------------------------------------------------------------
     def template(self, kind: str) -> Template:

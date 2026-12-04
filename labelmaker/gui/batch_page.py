@@ -14,7 +14,8 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QGroupBox, QHB
                                QTableWidgetItem, QVBoxLayout, QWidget)
 
 from ..data.products import ERROR, OK
-from ..output.batch import BatchOptions, KIND_FOLDER, generate, write_report
+from ..output.batch import BatchOptions, KIND_FOLDER, generate, write_collections, write_report
+from ..output.sheet import SheetOptions
 from .state import KIND_LABEL, AppState
 
 
@@ -22,16 +23,25 @@ class Worker(QObject):
     progress = Signal(int, int, str)
     finished = Signal(list)
 
-    def __init__(self, products, templates, out, opts):
+    def __init__(self, products, templates, out, opts, sheet_opts=None):
         super().__init__()
         self.products, self.templates, self.out, self.opts = products, templates, out, opts
+        self.sheet_opts = sheet_opts
         self.cancel = False
+        self.sheet_paths = []
+        self.sheet_error = ""
 
     def run(self):
         def cb(done, total, msg):
             self.progress.emit(done, total, msg)
             return not self.cancel
         recs = generate(self.products, self.templates, self.out, self.opts, cb)
+        if self.sheet_opts is not None and not self.cancel:
+            try:
+                self.progress.emit(1, 1, "전체 모음 페이지 만드는 중…")
+                self.sheet_paths = write_collections(recs, self.templates, self.out, self.sheet_opts)
+            except Exception as ex:  # noqa: BLE001
+                self.sheet_error = str(ex)
         self.finished.emit(recs)
 
 
@@ -81,6 +91,21 @@ class BatchPage(QWidget):
         r3.addWidget(self.out, 1)
         r3.addWidget(b_browse)
         gl.addLayout(r3)
+        r6 = QHBoxLayout()
+        self.chk_sheet = QCheckBox("전체 모음 PDF도 만들기(출력수량만큼 반복, 원래 크기)")
+        self.chk_sheet.setChecked(True)
+        self.paper = QComboBox()
+        self.paper.addItems(["A4", "A3"])
+        self.landscape = QCheckBox("가로 방향")
+        self.gap = QComboBox()
+        self.gap.addItems(["2", "3", "5", "0"])
+        self.gap.setCurrentText("3")
+        self.crop = QCheckBox("재단선")
+        self.crop.setChecked(True)
+        for wdg in (self.chk_sheet, QLabel("용지"), self.paper, self.landscape, QLabel("라벨 간격(mm)"), self.gap, self.crop):
+            r6.addWidget(wdg)
+        r6.addStretch(1)
+        gl.addLayout(r6)
         r4 = QHBoxLayout()
         self.job = QLineEdit(_dt.datetime.now().strftime("작업_%Y%m%d_%H%M"))
         r4.addWidget(QLabel("작업 이름(하위 폴더)"))
@@ -167,7 +192,12 @@ class BatchPage(QWidget):
         templates = {k: self.state.template(k) for k in kinds}
         opts = BatchOptions(formats=fmts, png_dpi=int(self.dpi.currentText()))
         self.thread = QThread(self)
-        self.worker = Worker(work, templates, out, opts)
+        sheet_opts = None
+        if self.chk_sheet.isChecked():
+            g = float(self.gap.currentText())
+            sheet_opts = SheetOptions(paper=self.paper.currentText(), landscape=self.landscape.isChecked(),
+                                      gap_x=g, gap_y=g, crop_marks=self.crop.isChecked())
+        self.worker = Worker(work, templates, out, opts, sheet_opts)
         self.worker.moveToThread(self.thread)
         self.thread.started.connect(self.worker.run)
         self.worker.progress.connect(self._progress)
@@ -201,8 +231,15 @@ class BatchPage(QWidget):
         except Exception as ex:  # noqa: BLE001
             QMessageBox.warning(self, "보고서", f"보고서를 저장하지 못했습니다: {ex}")
         cancelled = self.worker.cancel if self.worker else False
+        extra = ""
+        if self.worker and self.worker.sheet_paths:
+            extra = " · 전체 모음 " + ", ".join(p.name for p in self.worker.sheet_paths)
+        if self.worker and self.worker.sheet_error:
+            extra = f" · 전체 모음 실패: {self.worker.sheet_error}"
         self.msg.setText(f"{'취소됨 · ' if cancelled else ''}출력 완료 {ok} · 출력 차단 {blocked} · 실패 {failed}"
-                         + (f" · 보고서: {report}" if report else ""))
+                         + (f" · 보고서: {report}" if report else "") + extra)
+        self.state.history.append({"at": _dt.datetime.now().isoformat(timespec="seconds"), "out_dir": str(self.last_dir),
+                                   "ok": ok, "blocked": blocked, "failed": failed})
         self.table.setRowCount(len(recs))
         for i, r in enumerate(recs):
             vals = [str(r.product.row_number), KIND_FOLDER.get(r.kind, r.kind), r.status, r.product.barcode,

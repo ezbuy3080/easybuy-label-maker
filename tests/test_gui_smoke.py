@@ -58,3 +58,22 @@ def test_main_window_flow(app, tmp_path):
     assert "출력 완료 21" in bp.msg.text(), bp.msg.text()
     ed.dirty = False  # 종료 확인창 없이 닫기
     w.close()
+
+
+def test_job_save_and_reopen(app, tmp_path):
+    from labelmaker.gui.app import MainWindow
+    from labelmaker.gui.state import AppState
+
+    st = AppState(tmp_path / "tpl")
+    w = MainWindow(st)
+    w.data_page.open_file(SAMPLE)
+    st.products[3].set("판매가격", "12000")
+    st.job_path = tmp_path / "job.lmjob"
+    assert w.save_job()
+    st2 = AppState(tmp_path / "tpl")
+    w2 = MainWindow(st2)
+    w2.open_job(tmp_path / "job.lmjob")
+    assert len(st2.products) == 20 and st2.products[3].get("판매가격") == "12000"
+    for x in (w, w2):
+        x.editor_page.dirty = False
+        x.close()
