@@ -66,3 +66,36 @@ def test_job_roundtrip(tmp_path):
     assert j2.products[1].overrides == {"판매가격": "45000"}
     assert j2.products[2].selected is False
     assert j2.mapping.fields["바코드번호"].column == "표준바코드번호"
+
+
+def _color_items(colors=("블랙", "화이트"), sizes=("S", "M", "L")):
+    t = load_builtin("기본_가로형_바코드스티커_80x40")
+    ps, i = [], 0
+    from labelmaker.barcode import ean13
+    for col in colors:
+        for s in sizes:
+            c12 = f"880042813{7000 + i:03d}"[:12]
+            code = c12 + str(ean13.compute_check_digit(c12))
+            ps.append(Product(i + 2, dict(V, 한글색상=col, 영문색상=col, 사이즈=s, 바코드번호=code)))
+            i += 1
+    return [(p, render_label(t, p.values())) for p in sort_products(ps)]
+
+
+def test_color_break_row():
+    lay = layout_sheet(_color_items(), SheetOptions(color_break="row"))
+    rows = {}
+    for pl in lay.pages[0]:
+        rows.setdefault(round(pl.y, 3), set()).add(None)
+    ys = [round(pl.y, 3) for pl in lay.pages[0]]
+    # 2열: 블랙 S,M / 블랙 L / 화이트 S,M / 화이트 L → 4줄
+    assert len(set(ys)) == 4 and len(lay.pages) == 1
+
+
+def test_color_break_page():
+    lay = layout_sheet(_color_items(), SheetOptions(color_break="page"))
+    assert len(lay.pages) == 2 and all(len(p) == 3 for p in lay.pages)
+
+
+def test_no_color_break():
+    lay = layout_sheet(_color_items(), SheetOptions(color_break="none"))
+    assert len(lay.pages) == 1 and len({round(pl.y, 3) for pl in lay.pages[0]}) == 3

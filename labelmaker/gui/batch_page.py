@@ -100,9 +100,14 @@ class BatchPage(QWidget):
         self.gap = QComboBox()
         self.gap.addItems(["2", "3", "5", "0"])
         self.gap.setCurrentText("3")
+        self.color_break = QComboBox()
+        self.color_break.addItem("색상 구분 없음", "none")
+        self.color_break.addItem("색상이 바뀌면 새 줄", "row")
+        self.color_break.addItem("색상이 바뀌면 새 페이지", "page")
+        self.color_break.setCurrentIndex(1)
         self.crop = QCheckBox("재단선")
         self.crop.setChecked(True)
-        for wdg in (self.chk_sheet, QLabel("용지"), self.paper, self.landscape, QLabel("라벨 간격(mm)"), self.gap, self.crop):
+        for wdg in (self.chk_sheet, QLabel("용지"), self.paper, self.landscape, QLabel("라벨 간격(mm)"), self.gap, self.color_break, self.crop):
             r6.addWidget(wdg)
         r6.addStretch(1)
         gl.addLayout(r6)
@@ -196,7 +201,8 @@ class BatchPage(QWidget):
         if self.chk_sheet.isChecked():
             g = float(self.gap.currentText())
             sheet_opts = SheetOptions(paper=self.paper.currentText(), landscape=self.landscape.isChecked(),
-                                      gap_x=g, gap_y=g, crop_marks=self.crop.isChecked())
+                                      gap_x=g, gap_y=g, crop_marks=self.crop.isChecked(),
+                                      color_break=self.color_break.currentData())
         self.worker = Worker(work, templates, out, opts, sheet_opts)
         self.worker.moveToThread(self.thread)
         self.thread.started.connect(self.worker.run)

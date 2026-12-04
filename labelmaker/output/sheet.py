@@ -32,6 +32,7 @@ class SheetOptions:
     crop_marks: bool = True
     outline: bool = False  # 라벨 외곽선(확인용)
     group_by_code: bool = True  # 품번이 바뀌면 새 줄에서 시작
+    color_break: str = "none"  # none | row(색상이 바뀌면 새 줄) | page(색상이 바뀌면 새 페이지)
 
     def page_size(self) -> tuple[float, float]:
         w, h = PAPERS.get(self.paper, (self.custom_w, self.custom_h))
@@ -85,16 +86,25 @@ def layout_sheet(items: list[tuple[Product, DisplayList]], opts: SheetOptions) -
     lay = SheetLayout(pw, ph, cols, rows)
     page: list[Placement] = []
     r = c = 0
-    prev_code = None
+    prev_code = prev_color = None
     for p, d in items:
         code = p.get("상품코드")
-        if opts.group_by_code and prev_code is not None and code != prev_code and c != 0:
-            r, c = r + 1, 0
+        color = (code, p.get("한글색상"), p.get("영문색상"))
+        if prev_code is not None:
+            code_changed = code != prev_code
+            color_changed = color != prev_color
+            to_page = opts.color_break == "page" and (color_changed or code_changed)
+            to_row = (opts.group_by_code and code_changed) or (opts.color_break == "row" and color_changed)
+            if to_page and (r, c) != (0, 0):
+                lay.pages.append(page)
+                page, r, c = [], 0, 0
+            elif to_row and c != 0:
+                r, c = r + 1, 0
         if r >= rows:
             lay.pages.append(page)
             page, r, c = [], 0, 0
         page.append(Placement(d, opts.margin_left + c * (w + opts.gap_x), opts.margin_top + r * (h + opts.gap_y)))
-        prev_code = code
+        prev_code, prev_color = code, color
         c += 1
         if c >= cols:
             r, c = r + 1, 0
