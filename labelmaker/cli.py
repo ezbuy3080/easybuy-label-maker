@@ -60,7 +60,7 @@ def main(argv=None) -> int:
             s.add_argument("--formats", nargs="+", default=["eps", "pdf", "svg", "png"])
             s.add_argument("--dpi", type=int, default=600)
             s.add_argument("--template-dir")
-            s.add_argument("--collection", choices=["A4", "A3"], help="전체 모음도 만들기(--formats 형식으로)")
+            s.add_argument("--collection", choices=["A4", "A3", "FIT"], help="전체 모음도 만들기(--formats 형식으로)")
             s.add_argument("--color-break", choices=["none", "row", "page"], default="row",
                            help="전체 모음: 색상이 바뀌면 새 줄(row) / 새 페이지(page)")
     args = ap.parse_args(argv)

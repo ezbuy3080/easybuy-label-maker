@@ -104,7 +104,9 @@ class BatchPage(QWidget):
         self.chk_sheet = QCheckBox("전체 모음도 만들기(위에서 고른 형식으로, 출력수량만큼 반복, 원래 크기)")
         self.chk_sheet.setChecked(True)
         self.paper = QComboBox()
-        self.paper.addItems(["A4", "A3"])
+        self.paper.addItem("A4", "A4")
+        self.paper.addItem("A3", "A3")
+        self.paper.addItem("실제 크기(색상별 한 줄)", "FIT")
         self.landscape = QCheckBox("가로 방향")
         self.gap = QComboBox()
         self.gap.addItems(["2", "3", "5", "0"])
@@ -163,7 +165,9 @@ class BatchPage(QWidget):
         for k, c in self.fmt.items():
             c.setChecked(k in s.formats)
         self.dpi.setCurrentText(str(s.png_dpi))
-        self.paper.setCurrentText(s.paper)
+        i = self.paper.findData(s.paper)
+        if i >= 0:
+            self.paper.setCurrentIndex(i)
         self.gap.setCurrentText(s.gap_mm)
         i = self.color_break.findData(s.color_break)
         if i >= 0:
@@ -227,7 +231,7 @@ class BatchPage(QWidget):
         sheet_opts = None
         if self.chk_sheet.isChecked():
             g = float(self.gap.currentText())
-            sheet_opts = SheetOptions(paper=self.paper.currentText(), landscape=self.landscape.isChecked(),
+            sheet_opts = SheetOptions(paper=self.paper.currentData(), landscape=self.landscape.isChecked(),
                                       gap_x=g, gap_y=g, crop_marks=self.crop.isChecked(),
                                       color_break=self.color_break.currentData(), formats=fmts,
                                       png_dpi=int(self.dpi.currentText()), png_cut_lines=self.png_cut.isChecked(),

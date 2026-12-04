@@ -156,8 +156,9 @@ class SettingsDialog(QDialog):
         self.cut_style.setCurrentIndex(1 if s.cut_style == "print" else 0)
         f.addRow("EPS·PDF·SVG 택 모양 선", self.cut_style)
         self.paper = QComboBox()
-        self.paper.addItems(["A4", "A3"])
-        self.paper.setCurrentText(s.paper)
+        for lbl, v in (("A4", "A4"), ("A3", "A3"), ("실제 크기(색상별 한 줄)", "FIT")):
+            self.paper.addItem(lbl, v)
+        self.paper.setCurrentIndex(max(0, self.paper.findData(s.paper)))
         f.addRow("전체 모음 용지", self.paper)
         self.gap = QComboBox()
         self.gap.addItems(["2", "3", "5", "0"])
@@ -223,7 +224,7 @@ class SettingsDialog(QDialog):
 
     def result_settings(self) -> AppSettings:
         return AppSettings(out_dir=self.out.text().strip(), formats=[k for k, c in self.fmt.items() if c.isChecked()] or ["pdf"],
-                           png_dpi=int(self.dpi.currentText()), paper=self.paper.currentText(), gap_mm=self.gap.currentText(),
+                           png_dpi=int(self.dpi.currentText()), paper=self.paper.currentData(), gap_mm=self.gap.currentText(),
                            color_break=self.cb.currentData(), crop_marks=self.crop.isChecked(),
                            sticker_template=self.tpl["sticker"].currentText() or self.s.sticker_template,
                            tag_template=self.tpl["tag"].currentText() or self.s.tag_template,

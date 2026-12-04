@@ -144,3 +144,33 @@ def test_collection_multi_page_files_numbered(tmp_path):
     paths = write_collections(recs, templates, tmp_path, SheetOptions(formats=("svg",)))
     names = sorted(p.name for p in paths)
     assert len(names) > 1 and names[0].endswith("_1쪽.svg")
+
+
+def test_fit_layout_one_row_per_color_any_number_of_sizes(tmp_path):
+    """실제 크기 배치: 색상마다 한 줄, 사이즈가 많아도 줄을 넘기지 않고 옆으로 이어서 나열. 용지 크기는 내용에 맞춤."""
+    from labelmaker.barcode.ean13 import compute_check_digit
+    sizes = ["85", "90", "95", "100", "105", "110", "115", "120"]
+    ps, n = [], 100
+    for ko, en in (("네이비", "NAVY"), ("블랙", "BLACK")):
+        for sz in sizes:
+            body = f"880042813{n:03d}"
+            ps.append(Product(len(ps) + 2, dict(V, 한글색상=ko, 영문색상=en, 사이즈=sz, 바코드번호=body + str(compute_check_digit(body)))))
+            n += 1
+    import random
+    random.Random(1).shuffle(ps)  # 엑셀 순서가 섞여 있어도 색상·사이즈 순으로 정렬
+    t = load_builtin("기본_세로형_상품택")
+    recs = generate(ps, {"tag": t}, tmp_path, BatchOptions(formats=("pdf",)))
+    opts = SheetOptions(paper="FIT", formats=("pdf", "png"), png_dpi=300)
+    from labelmaker.output.sheet import layout_sheet, sort_products
+    items = [(p, render_label(t, p.values())) for p in sort_products(ps)]
+    lay = layout_sheet(items, opts)
+    assert (lay.rows, lay.cols, len(lay.pages)) == (2, 8, 1)
+    assert lay.page_w == pytest.approx(10 + 10 + 8 * 35 + 7 * 3)
+    assert lay.page_h == pytest.approx(10 + 10 + 2 * 70 + 3)
+    row0 = [pl for pl in lay.pages[0] if pl.y == lay.pages[0][0].y]
+    assert len(row0) == 8 and len({id(pl.dl) for pl in row0}) == 8
+    paths = write_collections(recs, {"tag": t}, tmp_path, opts)
+    assert sorted(p.name for p in paths) == ["상품택_전체모음_실제크기.pdf", "상품택_전체모음_실제크기.png"]
+    import pypdfium2 as pdfium
+    w, h = pdfium.PdfDocument(str(paths[0]))[0].get_size()
+    assert (round(w / 72 * 25.4), round(h / 72 * 25.4)) == (321, 163)

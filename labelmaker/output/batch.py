@@ -213,6 +213,6 @@ def write_collections(records: list[OutputRecord], templates: dict[str, Template
         if not items:
             continue
         lay = layout_sheet(items, sheet_opts)
-        name = f"{KIND_FOLDER.get(kind, kind)}_전체모음_{sheet_opts.paper}"
+        name = f"{KIND_FOLDER.get(kind, kind)}_전체모음_{'실제크기' if sheet_opts.paper == 'FIT' else sheet_opts.paper}"
         paths += write_sheet_files(lay, Path(out_dir) / "전체모음" / name, sheet_opts)
     return paths

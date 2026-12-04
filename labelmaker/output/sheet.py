@@ -19,7 +19,7 @@ class SheetError(ValueError):
 
 @dataclass
 class SheetOptions:
-    paper: str = "A4"  # A4 | A3 | custom
+    paper: str = "A4"  # A4 | A3 | custom | FIT(실제 크기: 색상마다 한 줄, 용지 크기를 내용에 맞춤)
     custom_w: float = 210.0
     custom_h: float = 297.0
     landscape: bool = False
@@ -80,6 +80,8 @@ def layout_sheet(items: list[tuple[Product, DisplayList]], opts: SheetOptions) -
     w, h = items[0][1].width_mm, items[0][1].height_mm
     if any((d.width_mm, d.height_mm) != (w, h) for _, d in items):
         raise SheetError("크기가 다른 라벨은 한 모음 페이지에 함께 배열할 수 없습니다.")
+    if opts.paper == "FIT":
+        return _layout_fit(items, opts, w, h)
     pw, ph = opts.page_size()
     aw = pw - opts.margin_left - opts.margin_right
     ah = ph - opts.margin_top - opts.margin_bottom
@@ -114,6 +116,26 @@ def layout_sheet(items: list[tuple[Product, DisplayList]], opts: SheetOptions) -
             r, c = r + 1, 0
     if page:
         lay.pages.append(page)
+    return lay
+
+
+def _layout_fit(items, opts: SheetOptions, w: float, h: float) -> SheetLayout:
+    """실제 크기 배치: 품번+색상마다 한 줄, 사이즈 순서대로 옆으로 나열(개수 제한 없음). 용지는 내용 크기에 맞춘 한 장."""
+    rows: list[list] = []
+    prev = None
+    for p, d in items:
+        key = (p.get("상품코드"), p.get("한글색상"), p.get("영문색상"))
+        if key != prev:
+            rows.append([])
+            prev = key
+        rows[-1].append(d)
+    cols = max(len(r) for r in rows)
+    pw = opts.margin_left + opts.margin_right + cols * w + (cols - 1) * opts.gap_x
+    ph = opts.margin_top + opts.margin_bottom + len(rows) * h + (len(rows) - 1) * opts.gap_y
+    lay = SheetLayout(pw, ph, cols, len(rows))
+    page = [Placement(d, opts.margin_left + c * (w + opts.gap_x), opts.margin_top + r * (h + opts.gap_y))
+            for r, row in enumerate(rows) for c, d in enumerate(row)]
+    lay.pages.append(page)
     return lay
 
 
@@ -171,7 +193,15 @@ def verify_page(lay: "SheetLayout", page: list[Placement], opts: SheetOptions, d
     from ..verify.reread import _zxing_read
 
     want = Counter(pl.dl.barcode_value for pl in page if pl.dl.barcode_value)
-    got = Counter(_zxing_read(image_to_numpy_gray(render_image(page_displaylist(lay, page, opts), dpi))))
+    got: Counter = Counter()
+    # 줄(같은 y)마다 잘라서 읽는다: 큰 실제 크기 용지도 메모리를 적게 쓰고, 좌표는 그대로(이동만)
+    for y in sorted({pl.y for pl in page}):
+        row = [pl for pl in page if pl.y == y]
+        top = max(0.0, y - opts.gap_y)
+        hh = max(pl.dl.height_mm for pl in row) + 2 * opts.gap_y
+        strip = SheetLayout(lay.page_w, hh, lay.cols, lay.rows)
+        moved = [Placement(pl.dl, pl.x, pl.y - top) for pl in row]
+        got += Counter(_zxing_read(image_to_numpy_gray(render_image(page_displaylist(strip, moved, opts), dpi))))
     if got == want:
         return True, f"{sum(want.values())}개 모두 판독"
     return False, f"판독 불일치: 배치 {sum(want.values())}개, 판독 {sum(got.values())}개, 누락 {dict(want - got)}, 초과 {dict(got - want)}"
@@ -203,7 +233,12 @@ def write_sheet_files(lay: "SheetLayout", base: Path, opts: SheetOptions, title:
             elif fmt == "svg":
                 write_svg(dl, p, title)
             else:
-                write_png(dl, p, opts.png_dpi, opts.png_cut_lines)
+                dpi = opts.png_dpi
+                while (dl.width_mm * dl.height_mm) * (dpi / 25.4) ** 2 > 150e6 and dpi > 150:
+                    dpi //= 2  # 아주 큰 실제 크기 용지: 메모리 한도(약 1.5억 화소) 안으로 해상도를 낮춤
+                if dpi != opts.png_dpi:
+                    p = _unique(p.with_name(f"{p.stem}_{dpi}dpi{p.suffix}"))
+                write_png(dl, p, dpi, opts.png_cut_lines)
             paths.append(p)
     return paths
 
