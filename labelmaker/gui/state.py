@@ -38,6 +38,12 @@ class AppState(QObject):
         self.job_path: Path | None = None
         self.history: list[dict] = []
         self.eps_scans: list = []
+        self.auto_english_color: bool = True  # 엑셀 불러올 때 영문색상을 한글색상에서 자동 변환
+        self.color_dict_path = data_dir() / "색상사전.json"
+
+    def color_dict(self) -> dict[str, str]:
+        from ..data.colors import load_user_dict
+        return load_user_dict(self.color_dict_path)
 
     # 상품 --------------------------------------------------------------
     def set_products(self, products: list[Product]) -> None:

@@ -9,7 +9,8 @@ from pathlib import Path
 
 from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout,
-                               QLabel, QLineEdit, QPushButton, QSpinBox, QWidget)
+                               QHeaderView, QLabel, QLineEdit, QPushButton, QSpinBox, QTableWidget, QTableWidgetItem,
+                               QVBoxLayout, QWidget)
 
 from ..verify import reread
 
@@ -29,6 +30,7 @@ class AppSettings:
     tag_template: str = "기본_세로형_상품택"
     ghostscript: str = ""
     autosave_sec: int = 60
+    auto_english_color: bool = True
 
     @classmethod
     def load(cls, qs: QSettings) -> "AppSettings":
@@ -61,8 +63,63 @@ class AppSettings:
         reread.GS_OVERRIDE = self.ghostscript or None
 
 
+class ColorDictDialog(QDialog):
+    """사용자 색상 사전(한글 → 영문). 내장 사전보다 우선한다."""
+
+    def __init__(self, parent: QWidget, path: Path):
+        from ..data.colors import DEFAULT, load_user_dict
+        super().__init__(parent)
+        self.setWindowTitle("색상 사전")
+        self.resize(560, 520)
+        self.path = path
+        lay = QVBoxLayout(self)
+        lay.addWidget(QLabel("한글 색상 → 영문 색상. 여기 적은 값이 내장 사전보다 우선합니다.\n"
+                             "낱말을 넣으면 조합에도 쓰입니다(예: '글로시' → GLOSSY 이면 글로시블랙 → GLOSSY BLACK).\n"
+                             f"내장 사전 {len(DEFAULT)}개 낱말: 블랙, 화이트, 그레이, 네이비, 웜, 쿨, 네온, 라이트, 다크 …"))
+        self.t = QTableWidget(0, 2)
+        self.t.setHorizontalHeaderLabels(["한글 색상", "영문 색상"])
+        self.t.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        for k, v in load_user_dict(path).items():
+            self._add(k, v)
+        lay.addWidget(self.t, 1)
+        row = QHBoxLayout()
+        b_add = QPushButton("줄 추가")
+        b_add.clicked.connect(lambda: self._add("", ""))
+        b_del = QPushButton("선택 줄 삭제")
+        b_del.clicked.connect(lambda: [self.t.removeRow(r) for r in sorted({i.row() for i in self.t.selectedIndexes()}, reverse=True)])
+        row.addWidget(b_add)
+        row.addWidget(b_del)
+        row.addStretch(1)
+        lay.addLayout(row)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.accepted.connect(self._save)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+
+    def _add(self, k: str, v: str):
+        r = self.t.rowCount()
+        self.t.insertRow(r)
+        self.t.setItem(r, 0, QTableWidgetItem(k))
+        self.t.setItem(r, 1, QTableWidgetItem(v))
+
+    def entries(self) -> dict[str, str]:
+        out = {}
+        for r in range(self.t.rowCount()):
+            k = (self.t.item(r, 0).text() if self.t.item(r, 0) else "").strip()
+            v = (self.t.item(r, 1).text() if self.t.item(r, 1) else "").strip().upper()
+            if k and v:
+                out[k] = v
+        return out
+
+    def _save(self):
+        from ..data.colors import save_user_dict
+        save_user_dict(self.path, self.entries())
+        self.accept()
+
+
 class SettingsDialog(QDialog):
-    def __init__(self, parent: QWidget, s: AppSettings, template_names: dict[str, list[str]]):
+    def __init__(self, parent: QWidget, s: AppSettings, template_names: dict[str, list[str]],
+                 color_dict_path: Path | None = None):
         super().__init__(parent)
         self.setWindowTitle("설정")
         self.resize(620, 420)
@@ -124,6 +181,13 @@ class SettingsDialog(QDialog):
         self.gs_info = QLabel(f"현재 사용: {found}" if found else "Ghostscript를 찾지 못했습니다. EPS 불러오기·EPS 재판독은 '미검증'으로 표시됩니다.")
         self.gs_info.setWordWrap(True)
         f.addRow("", self.gs_info)
+        self.auto_en = QCheckBox("엑셀을 불러올 때 영문색상을 한글색상에서 자동 변환 (예: 웜그레이 → WARM GRAY)")
+        self.auto_en.setChecked(s.auto_english_color)
+        f.addRow("영문색상", self.auto_en)
+        if color_dict_path is not None:
+            bd = QPushButton("색상 사전 편집…")
+            bd.clicked.connect(lambda: ColorDictDialog(self, color_dict_path).exec())
+            f.addRow("", bd)
         self.auto = QSpinBox()
         self.auto.setRange(0, 3600)
         self.auto.setSuffix(" 초 (0 = 끔)")
@@ -153,4 +217,5 @@ class SettingsDialog(QDialog):
                            color_break=self.cb.currentData(), crop_marks=self.crop.isChecked(),
                            sticker_template=self.tpl["sticker"].currentText() or self.s.sticker_template,
                            tag_template=self.tpl["tag"].currentText() or self.s.tag_template,
-                           ghostscript=self.gs.text().strip(), autosave_sec=self.auto.value())
+                           ghostscript=self.gs.text().strip(), autosave_sec=self.auto.value(),
+                           auto_english_color=self.auto_en.isChecked())

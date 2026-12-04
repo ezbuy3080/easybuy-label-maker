@@ -169,3 +169,20 @@ def test_user_override_and_revert():
 @pytest.mark.parametrize("raw,out", [("119000", "119,000"), ("119,000", "119,000"), ("119,000원", "119,000"), ("₩ 5000", "5,000")])
 def test_price_format(raw, out):
     assert format_price(raw) == out
+
+
+def test_english_color_auto():
+    from labelmaker.data.colors import apply_english, to_english
+    assert to_english("웜그레이") == "WARM GRAY"
+    assert to_english("네온라임") == "NEON LIME"
+    assert to_english("다크 네이비") == "DARK NAVY"
+    assert to_english("블랙") == "BLACK"
+    assert to_english("알수없는색") is None  # 추측하지 않음
+    assert to_english("글로시블랙", {"글로시블랙": "G/BLACK"}) == "G/BLACK"  # 사용자 사전 우선
+    from labelmaker.data.products import Product
+    ps = [Product(2, {"한글색상": "웜그레이", "영문색상": "WARM GREY"}), Product(3, {"한글색상": "새색", "영문색상": "NEW"}),
+          Product(4, {"한글색상": "블랙", "영문색상": "BLACK"})]
+    n, unknown = apply_english(ps)
+    assert n == 1 and unknown == ["새색"]
+    assert ps[0].get("영문색상") == "WARM GRAY" and ps[0].original["영문색상"] == "WARM GREY"  # 원본 보존
+    assert ps[1].get("영문색상") == "NEW"  # 사전에 없으면 그대로

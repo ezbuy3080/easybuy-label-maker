@@ -51,6 +51,7 @@ class MainWindow(QMainWindow):
     # 설정 ---------------------------------------------------------------
     def apply_settings(self, s: AppSettings, first: bool = False):
         s.apply_runtime()
+        self.state.auto_english_color = s.auto_english_color
         names = self.state.store.names()
         for kind, n in (("sticker", s.sticker_template), ("tag", s.tag_template)):
             if n in names and (first or not self.state.products):
@@ -74,7 +75,7 @@ class MainWindow(QMainWindow):
         return out
 
     def open_settings(self):
-        d = SettingsDialog(self, self.app_settings, self._template_names())
+        d = SettingsDialog(self, self.app_settings, self._template_names(), self.state.color_dict_path)
         if d.exec():
             self.app_settings = d.result_settings()
             self.app_settings.save(self.settings)

@@ -174,3 +174,29 @@ def test_delete_checked_and_clear_all(app, tmp_path):
     assert len(st.products) == 20
     w.editor_page.dirty = False
     w.close()
+
+
+def test_auto_english_on_load(app, tmp_path):
+    from labelmaker.gui.app import MainWindow
+    from labelmaker.gui.state import AppState
+
+    st = AppState(tmp_path / "tpl")
+    st.color_dict_path = tmp_path / "색상사전.json"
+    w = MainWindow(st)
+    st.auto_english_color = True
+    w.data_page.open_file(SAMPLE)
+    en = {p.get("한글색상"): p.get("영문색상") for p in st.products}
+    assert en["네온라임"] == "NEON LIME" and en["네이비"] == "NAVY"
+    assert any(p.original.get("영문색상") == "LIME" for p in st.products)  # 엑셀 값은 보존
+    # 사용자 사전으로 엑셀과 같은 표기로 되돌리기
+    from labelmaker.data.colors import save_user_dict
+    save_user_dict(st.color_dict_path, {"네온라임": "LIME"})
+    w.data_page.auto_english(quiet=True)
+    assert {p.get("영문색상") for p in st.products if p.get("한글색상") == "네온라임"} == {"LIME"}
+    # 자동 변환 끄면 엑셀 값 그대로
+    st.auto_english_color = False
+    w.data_page.clear_all(confirm=False)
+    w.data_page.open_file(SAMPLE)
+    assert {p.get("영문색상") for p in st.products if p.get("한글색상") == "네온코랄"} == {"CORAL"}
+    w.editor_page.dirty = False
+    w.close()

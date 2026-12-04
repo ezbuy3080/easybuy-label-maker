@@ -221,6 +221,9 @@ class DataPage(QWidget):
         b_none.clicked.connect(lambda: self._check_all(False))
         b_ok.clicked.connect(self._check_ok)
         b_bulk.clicked.connect(self.bulk_edit)
+        b_en = QPushButton("영문색상 자동 변환")
+        b_en.setToolTip("한글색상을 색상 사전으로 영문 색상으로 바꿉니다(예: 웜그레이 → WARM GRAY). 체크한 상품이 없으면 전체. 엑셀 원래 값은 보존됩니다.")
+        b_en.clicked.connect(self.auto_english)
         b_del = QPushButton("체크한 상품 삭제")
         b_del.setToolTip("체크한 상품을 이 작업 목록에서 뺍니다. 엑셀 원본 파일은 바뀌지 않습니다.")
         b_del.clicked.connect(self.delete_checked)
@@ -229,7 +232,7 @@ class DataPage(QWidget):
         b_clear.clicked.connect(self.clear_all)
         frow.addWidget(self.search, 1)
         frow.addWidget(self.status_filter)
-        for b in (b_all, b_none, b_ok, b_bulk, b_del, b_clear):
+        for b in (b_all, b_none, b_ok, b_bulk, b_en, b_del, b_clear):
             frow.addWidget(b)
         root.addLayout(frow)
 
@@ -408,6 +411,10 @@ class DataPage(QWidget):
         self.state.mapping = m
         old = {p.barcode: p for p in self.state.products}
         products = products_from_sheet(sh, m)
+        unknown: list[str] = []
+        if self.state.auto_english_color:
+            from ..data.colors import apply_english
+            _n, unknown = apply_english(products, self.state.color_dict())
         # 같은 바코드의 사용자 수정값은 유지한다
         for p in products:
             if p.barcode in old:
@@ -415,6 +422,8 @@ class DataPage(QWidget):
                     p.set(k, v)
                 p.eps_file = old[p.barcode].eps_file
         self.state.set_products(products)
+        if unknown:
+            self.status_message.emit(f"영문색상 자동 변환: 색상 사전에 없는 색 {', '.join(unknown)} → 엑셀 값 그대로 둠(설정의 색상 사전에 추가하세요)")
 
     def save_mapping(self):
         f, _ = QFileDialog.getSaveFileName(self, "연결 설정 저장", "열연결.json", "JSON (*.json)")
@@ -471,6 +480,20 @@ class DataPage(QWidget):
         for p in self.state.products:
             p.selected = p.status == OK
         self.model._reset()
+
+    def auto_english(self, quiet: bool = False):
+        from ..data.colors import apply_english
+        targets = [p for p in self.state.products if p.selected] or list(self.state.products)
+        if not targets:
+            return
+        n, unknown = apply_english(targets, self.state.color_dict())
+        self.state.revalidate()
+        msg = f"영문색상 {n}개를 바꿨습니다."
+        if unknown:
+            msg += f"\n색상 사전에 없어 바꾸지 않은 색: {', '.join(unknown)}\n파일 → 설정 → 색상 사전에서 추가하거나 표에서 직접 고치세요."
+        self.status_message.emit(msg.replace("\n", " "))
+        if unknown and not quiet:
+            QMessageBox.information(self, "영문색상 자동 변환", msg)
 
     def delete_checked(self, confirm: bool = True):
         targets = [p for p in self.state.products if p.selected]

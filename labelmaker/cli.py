@@ -28,6 +28,11 @@ def _load(args):
         m = auto_detect(sh.rows[hr], sh.rows[hr + 1: hr + 51])
         m.header_row = hr
     products = products_from_sheet(sh, m)
+    if args.english_color == "auto":
+        from .data.colors import apply_english
+        _n, unknown = apply_english(products)
+        if unknown:
+            print("영문색상 사전에 없는 색(엑셀 값 유지):", ", ".join(unknown))
     for kv in args.set or []:
         k, v = kv.split("=", 1)
         for p in products:
@@ -47,6 +52,8 @@ def main(argv=None) -> int:
         s.add_argument("--header-row", type=int, help="헤더 행 번호(1부터)")
         s.add_argument("--mapping", help="열 매핑 JSON")
         s.add_argument("--set", action="append", help="빈 값 채우기 예: 판매가격=39000 (테스트용)")
+        s.add_argument("--english-color", choices=["auto", "excel"], default="auto",
+                       help="영문색상: auto=한글색상에서 자동 변환(기본), excel=엑셀 값 그대로")
         if name == "generate":
             s.add_argument("-o", "--out", required=True)
             s.add_argument("--kinds", nargs="+", default=["sticker", "tag"], choices=["sticker", "tag"])
