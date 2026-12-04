@@ -379,3 +379,17 @@ def test_png_shows_tag_shape_and_hole(tmp_path):
             assert top > 250 and ring > 250 and side > 250
     res = generate([Product(2, dict(ARCH_VALUES))], {"tag": t}, tmp_path / "o", BatchOptions(formats=("png",)))
     assert {c.name: c.result for c in res[0].checks}["재판독(PNG 파일)"] == reread.PASS
+
+
+def test_cut_style_print_puts_gray_line_in_vector_files(tmp_path):
+    t = load_builtin(ARCH)
+    p = Product(2, dict(ARCH_VALUES))
+    spot = generate([p], {"tag": t}, tmp_path / "s", BatchOptions(formats=("eps", "svg")))
+    prn = generate([p], {"tag": t}, tmp_path / "p", BatchOptions(formats=("eps", "svg"), cut_style="print"))
+    eps_s = [f for f in spot[0].files if f.suffix == ".eps"][0].read_text(encoding="latin-1")
+    eps_p = [f for f in prn[0].files if f.suffix == ".eps"][0].read_text(encoding="latin-1")
+    assert "/Separation /CutContour" in eps_s and "/Separation" not in eps_p
+    assert "0.6275 0.6275 0.6275 setrgbcolor" in eps_p  # #A0A0A0 회색 인쇄선
+    svg_p = [f for f in prn[0].files if f.suffix == ".svg"][0].read_text(encoding="utf-8")
+    assert 'stroke="#A0A0A0"' in svg_p and "CutContour" not in svg_p
+    assert prn[0].status == "출력 완료" and all(c.result != reread.FAIL for c in prn[0].checks)

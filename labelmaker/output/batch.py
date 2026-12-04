@@ -57,6 +57,7 @@ class BatchOptions:
     name_pattern: list[str] = field(default_factory=lambda: list(DEFAULT_NAME_PATTERN))
     verify_files: bool = True  # 저장한 PNG/PDF/SVG/EPS 재판독
     png_cut_lines: bool = True  # PNG에 택 모양·펀칭(재단선)을 회색 선으로 표시
+    cut_style: str = "spot"  # PDF·EPS·SVG 재단선: spot=별색 CutContour(인쇄 안 됨) | print=회색 인쇄선
 
 
 def preflight(t: Template, p: Product) -> tuple[DisplayList, list[str]]:
@@ -95,20 +96,25 @@ def generate(products: list[Product], templates: dict[str, Template], out_dir: s
             stem = file_stem(p, opts.name_pattern)
             base = out / KIND_FOLDER.get(t.kind, t.kind) / safe_part(p.get("상품코드") or "미분류")
             title = stem
+            if opts.cut_style == "print":
+                from ..layout.engine import cut_as_print
+                vdl = cut_as_print(dl)
+            else:
+                vdl = dl
             for fmt in opts.formats:
                 d = base / fmt.upper()
                 d.mkdir(parents=True, exist_ok=True)
                 path = unique_path(d / f"{stem}.{fmt}")
                 if fmt == "pdf":
-                    vector.write_pdf(dl, path, title)
+                    vector.write_pdf(vdl, path, title)
                     if opts.verify_files:
                         rec.checks.append(reread.reread_pdf(path, dl.barcode_value))
                 elif fmt == "svg":
-                    vector.write_svg(dl, path, title)
+                    vector.write_svg(vdl, path, title)
                     if opts.verify_files:
                         rec.checks.append(reread.reread_svg(path, dl.barcode_value))
                 elif fmt == "eps":
-                    vector.write_eps(dl, path, title)
+                    vector.write_eps(vdl, path, title)
                     if opts.verify_files:
                         rec.checks.append(reread.reread_eps(path, dl.barcode_value))
                 elif fmt == "png":
@@ -200,6 +206,9 @@ def write_collections(records: list[OutputRecord], templates: dict[str, Template
         items = []
         for p in sort_products(done):
             dl = render_label(t, p.values())
+            if sheet_opts.cut_style == "print":
+                from ..layout.engine import cut_as_print
+                dl = cut_as_print(dl)
             items += [(p, dl)] * p.quantity
         if not items:
             continue

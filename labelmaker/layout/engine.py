@@ -552,3 +552,17 @@ def check_collisions(t: Template, dl: DisplayList) -> None:
                 what = "바코드(Quiet Zone 포함) 영역과" if is_bc else "다른 요소와"
                 dl.issues.append(LabelIssue("오류", a.element_id,
                     f"[{names.get(a.element_id)}] {what} 겹칩니다: [{names.get(b.element_id)}]"))
+
+
+PRINT_CUT_COLOR = "#A0A0A0"
+PRINT_CUT_MM = 0.15
+
+
+def cut_as_print(dl: DisplayList) -> DisplayList:
+    """재단선(CutContour)을 실제로 인쇄되는 회색 선으로 바꾼 사본(택 모양을 종이에 찍어야 할 때)."""
+    import copy
+    out = copy.copy(dl)
+    out.items = [ShapeItem(it.ops, "", PRINT_CUT_COLOR, PRINT_CUT_MM, "print", it.element_id)
+                 if isinstance(it, ShapeItem) and it.role == "cut" else it for it in dl.items]
+    return out
+

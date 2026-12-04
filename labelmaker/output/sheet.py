@@ -36,6 +36,7 @@ class SheetOptions:
     formats: tuple = ("pdf",)  # pdf(여러 쪽 1개 파일) | eps | svg | png(쪽마다 파일 1개)
     png_dpi: int = 600
     png_cut_lines: bool = True  # PNG에 택 모양·펀칭(재단선)을 회색 선으로 표시
+    cut_style: str = "spot"  # spot=별색 CutContour(인쇄 안 됨) | print=회색 인쇄선
 
     def page_size(self) -> tuple[float, float]:
         w, h = PAPERS.get(self.paper, (self.custom_w, self.custom_h))

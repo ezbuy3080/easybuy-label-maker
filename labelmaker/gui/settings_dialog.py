@@ -32,6 +32,7 @@ class AppSettings:
     autosave_sec: int = 60
     auto_english_color: bool = True
     png_cut_lines: bool = True
+    cut_style: str = "spot"
 
     @classmethod
     def load(cls, qs: QSettings) -> "AppSettings":
@@ -149,6 +150,11 @@ class SettingsDialog(QDialog):
         self.png_cut = QCheckBox("PNG에 택 모양·펀칭 선(회색) 표시")
         self.png_cut.setChecked(s.png_cut_lines)
         f.addRow("", self.png_cut)
+        self.cut_style = QComboBox()
+        self.cut_style.addItem("재단선(별색 CutContour, 인쇄 안 됨)", "spot")
+        self.cut_style.addItem("회색 인쇄선(종이에 인쇄됨)", "print")
+        self.cut_style.setCurrentIndex(1 if s.cut_style == "print" else 0)
+        f.addRow("EPS·PDF·SVG 택 모양 선", self.cut_style)
         self.paper = QComboBox()
         self.paper.addItems(["A4", "A3"])
         self.paper.setCurrentText(s.paper)
@@ -222,4 +228,5 @@ class SettingsDialog(QDialog):
                            sticker_template=self.tpl["sticker"].currentText() or self.s.sticker_template,
                            tag_template=self.tpl["tag"].currentText() or self.s.tag_template,
                            ghostscript=self.gs.text().strip(), autosave_sec=self.auto.value(),
-                           auto_english_color=self.auto_en.isChecked(), png_cut_lines=self.png_cut.isChecked())
+                           auto_english_color=self.auto_en.isChecked(), png_cut_lines=self.png_cut.isChecked(),
+                           cut_style=self.cut_style.currentData())

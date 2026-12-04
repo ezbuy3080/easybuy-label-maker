@@ -81,6 +81,11 @@ class BatchPage(QWidget):
         self.png_cut.setChecked(True)
         self.png_cut.setToolTip("재단선(택 외곽선, 끈 구멍)을 PNG 이미지에 회색 선으로 함께 그립니다. PDF·EPS·SVG에는 항상 별색 재단선으로 들어갑니다.")
         r2.addWidget(self.png_cut)
+        self.cut_style = QComboBox()
+        self.cut_style.addItem("EPS·PDF·SVG 택 모양: 재단선(별색, 인쇄 안 됨)", "spot")
+        self.cut_style.addItem("EPS·PDF·SVG 택 모양: 회색 인쇄선", "print")
+        self.cut_style.setToolTip("재단선: 커팅기용 별색 CutContour 선(종이에 찍히지 않음). 회색 인쇄선: 택 모양이 종이에 실제로 인쇄됩니다.")
+        r2.addWidget(self.cut_style)
         r2.addStretch(1)
         gl.addLayout(r2)
         r3 = QHBoxLayout()
@@ -165,6 +170,9 @@ class BatchPage(QWidget):
             self.color_break.setCurrentIndex(i)
         self.crop.setChecked(s.crop_marks)
         self.png_cut.setChecked(s.png_cut_lines)
+        i = self.cut_style.findData(s.cut_style)
+        if i >= 0:
+            self.cut_style.setCurrentIndex(i)
 
     def showEvent(self, e):
         super().showEvent(e)
@@ -213,7 +221,8 @@ class BatchPage(QWidget):
         out = Path(self.out.text()) / self.job.text().strip()
         self.last_dir = out
         templates = {k: self.state.template(k) for k in kinds}
-        opts = BatchOptions(formats=fmts, png_dpi=int(self.dpi.currentText()), png_cut_lines=self.png_cut.isChecked())
+        opts = BatchOptions(formats=fmts, png_dpi=int(self.dpi.currentText()), png_cut_lines=self.png_cut.isChecked(),
+                            cut_style=self.cut_style.currentData())
         self.thread = QThread(self)
         sheet_opts = None
         if self.chk_sheet.isChecked():
@@ -221,7 +230,8 @@ class BatchPage(QWidget):
             sheet_opts = SheetOptions(paper=self.paper.currentText(), landscape=self.landscape.isChecked(),
                                       gap_x=g, gap_y=g, crop_marks=self.crop.isChecked(),
                                       color_break=self.color_break.currentData(), formats=fmts,
-                                      png_dpi=int(self.dpi.currentText()), png_cut_lines=self.png_cut.isChecked())
+                                      png_dpi=int(self.dpi.currentText()), png_cut_lines=self.png_cut.isChecked(),
+                            cut_style=self.cut_style.currentData())
         self.worker = Worker(work, templates, out, opts, sheet_opts)
         self.worker.moveToThread(self.thread)
         self.thread.started.connect(self.worker.run)
