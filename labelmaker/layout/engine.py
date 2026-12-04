@@ -166,16 +166,22 @@ def _break_long_word(word: str, font: LoadedFont, size: float, ls: float, width:
     return parts
 
 
+ZWSP = "\u200b"  # 줄바꿈 가능 자리(폭 0)
+
+
 def wrap_text(text: str, font: LoadedFont, size: float, ls: float, width: float, wrap: bool,
               first_indent: float = 0.0) -> list[str]:
+    """공백에서 줄을 바꾼다. 보이지 않는 줄바꿈 자리(U+200B)는 넘칠 때만 그 자리에서 공백 없이 바꾼다."""
+    import re as _re
     out: list[str] = []
     for para in text.split("\n"):
         if not wrap:
-            out.append(para); continue
-        words = para.split(" ")
+            out.append(para.replace(ZWSP, "")); continue
+        toks = _re.split(f"([ {ZWSP}])", para)
+        words, seps = toks[0::2], [""] + toks[1::2]
         line = ""
-        for w in words:
-            cand = w if not line else f"{line} {w}"
+        for w, sep in zip(words, seps):
+            cand = w if not line else f"{line}{' ' if sep == ' ' else ''}{w}"
             avail = width - (first_indent if not out else 0.0)
             if font.text_width_mm(cand, size, ls) <= avail + EPS:
                 line = cand
@@ -242,7 +248,7 @@ def layout_text(el: TextElement, values: dict[str, str], dl: DisplayList, y_over
     except FontNotFound:
         dl.issues.append(LabelIssue("오류", el.id, f"[{label}] 글꼴 '{el.font}'이(가) 이 PC에 없습니다. 대체하지 않고 출력을 막습니다."))
         return
-    miss_ch = font.missing_chars(text)
+    miss_ch = font.missing_chars(text.replace(ZWSP, ""))
     if miss_ch:
         dl.issues.append(LabelIssue("오류", el.id, f"[{label}] 글꼴에 없는 글자: {' '.join(miss_ch)}"))
 
@@ -283,7 +289,7 @@ def layout_text(el: TextElement, values: dict[str, str], dl: DisplayList, y_over
     if size != el.size_pt:
         dl.issues.append(LabelIssue("경고", el.id, f"[{label}] 자동 축소 적용: {el.size_pt}pt → {size}pt"))
     if len(lines) > el.max_lines:
-        dl.issues.append(LabelIssue("오류", el.id, f"[{label}] 텍스트 넘침: {len(lines)}줄 필요, 최대 {el.max_lines}줄 ('{text}')"))
+        dl.issues.append(LabelIssue("오류", el.id, f"[{label}] 텍스트 넘침: {len(lines)}줄 필요, 최대 {el.max_lines}줄 ('{text.replace(ZWSP, "")}')"))
     if widest > el.w + 0.01:
         dl.issues.append(LabelIssue("오류", el.id, f"[{label}] 텍스트 폭 초과: {widest:.2f}mm > 영역 {el.w:.2f}mm ('{text}')"))
     if len(lines) * lh > el.h + 0.01:

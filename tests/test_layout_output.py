@@ -341,3 +341,15 @@ def test_brand_logo_templates(name, tmp_path):
     res = generate([Product(2, dict(ARCH_VALUES))], {"tag": t}, tmp_path, BatchOptions())
     assert res[0].status == "출력 완료", res[0].errors
     assert all(c.result in (reread.PASS, reread.UNVERIFIED) for c in res[0].checks)
+
+
+def test_tag_color_wraps_only_when_long():
+    """영문색상 자동 변환으로 길어진 색상: 들어가면 한 줄 'BLACK(블랙)', 길면 '(한글)'을 다음 줄로(축소 없음)."""
+    t = load_builtin(TAG)
+    one = render_label(t, dict(SAMPLE_VALUES, 영문색상="BLACK", 한글색상="블랙"))
+    assert one.ok and len(one.layouts["color_value"].ink) == 1
+    two = render_label(t, dict(SAMPLE_VALUES, 영문색상="NEON LIME", 한글색상="네온라임"))
+    assert two.ok, two.errors()
+    lay = two.layouts["color_value"]
+    assert len(lay.ink) == 2 and lay.size_pt_used == 8
+    assert two.layouts["price_value"].ink[0].y > lay.ink[1].y2  # 가격 줄이 아래로 밀림, 겹침 없음
