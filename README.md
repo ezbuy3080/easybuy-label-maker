@@ -22,6 +22,8 @@ python run_app.py
 - `labelmaker/verify/` 재판독 검증
 - `labelmaker/gui/` 화면
 
+
+
 ## 테스트
 `python -m pytest -q`
 
