@@ -221,9 +221,15 @@ class DataPage(QWidget):
         b_none.clicked.connect(lambda: self._check_all(False))
         b_ok.clicked.connect(self._check_ok)
         b_bulk.clicked.connect(self.bulk_edit)
+        b_del = QPushButton("체크한 상품 삭제")
+        b_del.setToolTip("체크한 상품을 이 작업 목록에서 뺍니다. 엑셀 원본 파일은 바뀌지 않습니다.")
+        b_del.clicked.connect(self.delete_checked)
+        b_clear = QPushButton("데이터 모두 지우기")
+        b_clear.setToolTip("불러온 엑셀·EPS 데이터를 모두 비우고 새로 시작합니다. 원본 파일·템플릿·설정은 그대로입니다.")
+        b_clear.clicked.connect(self.clear_all)
         frow.addWidget(self.search, 1)
         frow.addWidget(self.status_filter)
-        for b in (b_all, b_none, b_ok, b_bulk):
+        for b in (b_all, b_none, b_ok, b_bulk, b_del, b_clear):
             frow.addWidget(b)
         root.addLayout(frow)
 
@@ -465,6 +471,32 @@ class DataPage(QWidget):
         for p in self.state.products:
             p.selected = p.status == OK
         self.model._reset()
+
+    def delete_checked(self, confirm: bool = True):
+        targets = [p for p in self.state.products if p.selected]
+        if not targets:
+            QMessageBox.information(self, "삭제", "먼저 삭제할 상품을 체크하세요.")
+            return
+        if confirm and QMessageBox.question(
+                self, "체크한 상품 삭제",
+                f"체크한 {len(targets)}개 상품을 작업 목록에서 뺄까요?\n엑셀 원본 파일은 바뀌지 않으며, 엑셀을 다시 불러오면 되살아납니다.") != QMessageBox.Yes:
+            return
+        n = self.state.remove_products(targets)
+        self.status_message.emit(f"{n}개 상품을 목록에서 뺐습니다. 남은 상품 {len(self.state.products)}개.")
+
+    def clear_all(self, confirm: bool = True):
+        if not self.state.products and not self.state.workbook:
+            return
+        if confirm and QMessageBox.question(
+                self, "데이터 모두 지우기",
+                "불러온 데이터와 수정한 값을 모두 지우고 새로 시작할까요?\n엑셀·EPS 원본 파일, 템플릿, 설정은 그대로입니다.") != QMessageBox.Yes:
+            return
+        self.state.clear_all()
+        self.file_label.setText("엑셀(XLSX, XLS, CSV) 파일을 선택하거나 이 화면으로 끌어 놓으세요.")
+        self.sheet.blockSignals(True)
+        self.sheet.clear()
+        self.sheet.blockSignals(False)
+        self.status_message.emit("데이터를 모두 지웠습니다. 엑셀을 불러오세요.")
 
     def bulk_edit(self):
         targets = [p for p in self.state.products if p.selected]

@@ -47,6 +47,31 @@ class AppState(QObject):
         self.products_changed.emit()
         self.current_product_changed.emit(self.current_index)
 
+    def remove_products(self, targets: list[Product]) -> int:
+        """작업 목록에서만 뺀다(엑셀 원본은 그대로). 남은 상품으로 다시 검증(중복 등)."""
+        ids = {id(p) for p in targets}
+        before = len(self.products)
+        cur = self.current
+        self.products = [p for p in self.products if id(p) not in ids]
+        validate_products(self.products)
+        if cur is not None and id(cur) not in ids:
+            self.current_index = self.products.index(cur)
+        else:
+            self.current_index = 0 if self.products else -1
+        self.products_changed.emit()
+        self.current_product_changed.emit(self.current_index)
+        return before - len(self.products)
+
+    def clear_all(self) -> None:
+        """불러온 데이터를 모두 비운다(새 작업). 템플릿과 설정은 그대로."""
+        self.workbook = None
+        self.sheet_name = None
+        self.mapping = None
+        self.job_path = None
+        self.eps_scans = []
+        self.history = []
+        self.set_products([])
+
     def revalidate(self) -> None:
         validate_products(self.products)
         self.products_changed.emit()

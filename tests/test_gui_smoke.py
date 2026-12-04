@@ -147,3 +147,30 @@ def test_settings_roundtrip_and_apply(app, tmp_path):
     reread.GS_OVERRIDE = None
     w.editor_page.dirty = False
     w.close()
+
+
+def test_delete_checked_and_clear_all(app, tmp_path):
+    from labelmaker.gui.app import MainWindow
+    from labelmaker.gui.state import AppState
+
+    st = AppState(tmp_path / "tpl")
+    w = MainWindow(st)
+    w.data_page.open_file(SAMPLE)
+    before = SAMPLE.read_bytes()
+    assert len(st.products) == 20
+    for p in st.products:
+        p.selected = False
+    st.products[0].selected = st.products[1].selected = True
+    gone = {st.products[0].barcode, st.products[1].barcode}
+    w.data_page.delete_checked(confirm=False)
+    assert len(st.products) == 18 and not gone & {p.barcode for p in st.products}
+    assert w.data_page.model.rowCount() == 18
+    w.editor_page.refresh()  # 편집기 미리보기도 정상
+    w.data_page.clear_all(confirm=False)
+    assert st.products == [] and st.workbook is None and w.data_page.model.rowCount() == 0
+    w.editor_page.refresh()
+    assert SAMPLE.read_bytes() == before  # 원본 엑셀은 그대로
+    w.data_page.open_file(SAMPLE)  # 다시 불러오면 20개
+    assert len(st.products) == 20
+    w.editor_page.dirty = False
+    w.close()
