@@ -196,7 +196,7 @@ def test_tag_default_two_lines_tighten_then_shrink():
     assert short.ok and short.layouts["name_value"].size_pt_used == 8  # 들어가면 그대로 8pt
 
 
-ARCH = "예시_아치형_상품택_EZBUY"
+ARCH = "예시_아치형_상품택_EZBUY_40x120"
 ARCH_VALUES = dict(DESIGN_TAG, 상품명="여성 글로우웜 후드 반팔 패딩 자켓", 상품코드="W7WJ02", 한글색상="글로시블랙",
                    영문색상="G/BLACK", 사이즈="30", 판매가격="198000")
 
@@ -211,10 +211,10 @@ def test_shape_element_roundtrip_and_ops():
     ops = shape_ops(arch)
     xs = [v for op in ops if op[0] != "Z" for v in op[1::2]]
     ys = [v for op in ops if op[0] != "Z" for v in op[2::2]]
-    assert min(xs) == pytest.approx(0) and max(xs) == pytest.approx(35)
-    assert min(ys) == pytest.approx(0) and max(ys) == pytest.approx(105)
-    # 반원 꼭대기: 맨 위 점은 가운데(17.5, 0)
-    assert any(op[0] in "ML" and op[1] == pytest.approx(17.5) and op[2] == pytest.approx(0) for op in ops)
+    assert min(xs) == pytest.approx(0) and max(xs) == pytest.approx(40)
+    assert min(ys) == pytest.approx(0) and max(ys) == pytest.approx(120)
+    # 반원 꼭대기: 맨 위 점은 가운데(20, 0)
+    assert any(op[0] in "ML" and op[1] == pytest.approx(20) and op[2] == pytest.approx(0) for op in ops)
 
 
 def test_arch_template_renders_and_rereads(tmp_path):
@@ -253,3 +253,35 @@ def test_guide_shape_not_in_files():
     dl = render_label(t, SAMPLE_VALUES)
     assert dl.ok
     assert to_svg(dl).count("<path") == to_svg(render_label(load_builtin(TAG), SAMPLE_VALUES)).count("<path")
+
+
+def test_logo_image_in_all_formats(tmp_path):
+    """로고를 이미지로 바꾼 템플릿: PDF·SVG·EPS·PNG 모두 로고가 들어가고 바코드 재판독은 그대로 통과."""
+    from PIL import Image as PImage
+    from labelmaker.layout.template import ImageElement
+    from labelmaker.render.vector import to_eps, to_svg
+    logo = tmp_path / "logo.png"
+    im = PImage.new("RGBA", (200, 40), (255, 255, 255, 0))
+    im.paste((255, 0, 0, 255), (10, 10, 190, 30))
+    im.save(logo)
+    t = load_builtin(ARCH)
+    old = t.element("logo")
+    t.elements[[e.id for e in t.elements].index("logo")] = ImageElement("logo", str(logo), old.x, old.y, old.w, old.h, name="로고")
+    dl = render_label(t, ARCH_VALUES)
+    assert dl.ok, dl.errors()
+    assert "data:image/png;base64" in to_svg(dl)
+    eps = tmp_path / "a.eps"
+    eps.write_text(to_eps(dl), encoding="latin-1")
+    assert "/ASCIIHexDecode filter" in eps.read_text(encoding="latin-1")
+    res = generate([Product(2, dict(ARCH_VALUES))], {"tag": t}, tmp_path / "o", BatchOptions())
+    assert res[0].status == "출력 완료", res[0].errors
+    checks = {c.name: c.result for c in res[0].checks}
+    assert checks["재판독(EPS 파일)"] in (reread.PASS, reread.UNVERIFIED)
+    import shutil, subprocess
+    if shutil.which("gs"):  # EPS 안 로고(빨간색)가 실제로 그려지는지
+        png = tmp_path / "e.png"
+        subprocess.run(["gs", "-dSAFER", "-dBATCH", "-dNOPAUSE", "-dEPSCrop", "-sDEVICE=png16m", "-r150",
+                        f"-sOutputFile={png}", str(eps)], check=True, capture_output=True)
+        import numpy as np
+        a = np.asarray(PImage.open(png).convert("RGB")).astype(int)
+        assert ((a[..., 0] > 200) & (a[..., 1] < 60) & (a[..., 2] < 60)).any()

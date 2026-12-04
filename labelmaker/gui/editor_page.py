@@ -134,13 +134,16 @@ class EditorPage(QWidget):
         for lbl, v in SHAPE_LABELS:
             self.shape_add.addItem(lbl, v)
         self.shape_add.activated.connect(self._add_shape)
+        b_logo = QPushButton("로고 교체…")
+        b_logo.setToolTip("선택한 로고(글자나 이미지)를 새 로고 이미지 파일로 바꿉니다. 같은 자리·크기에 비율을 유지해 넣습니다.")
+        b_logo.clicked.connect(self.replace_logo)
         b_dup = QPushButton("복제")
         b_dup.clicked.connect(self.duplicate)
         b_del = QPushButton("삭제")
         b_del.clicked.connect(self.delete_selected)
         b_lock = QPushButton("잠금/해제")
         b_lock.clicked.connect(self.toggle_lock)
-        for i, w in enumerate((b_text, self.field_add, b_img, self.shape_add, b_dup, b_del, b_lock)):
+        for i, w in enumerate((b_text, self.field_add, b_img, b_logo, self.shape_add, b_dup, b_del, b_lock)):
             grid.addWidget(w, i // 2, i % 2)
         ll.addLayout(grid)
         al = QGroupBox("정렬(여러 개 선택 시 서로, 하나면 라벨 기준)")
@@ -394,11 +397,52 @@ class EditorPage(QWidget):
             self.add_text(self.field_add.itemText(i))
         self.field_add.setCurrentIndex(0)
 
+    def _keep_asset(self, f: str) -> str:
+        """로고·이미지 파일을 템플릿 보관함(_assets)에 복사해 원본 위치가 바뀌어도 템플릿이 깨지지 않게 한다."""
+        import hashlib
+        import shutil
+        src = Path(f)
+        assets = Path(self.state.store.folder) / "_assets"
+        assets.mkdir(parents=True, exist_ok=True)
+        h = hashlib.sha1(src.read_bytes()).hexdigest()[:8]
+        dst = assets / f"{src.stem}_{h}{src.suffix.lower()}"
+        if not dst.exists():
+            shutil.copy2(src, dst)
+        return str(dst)
+
     def add_image(self):
         f, _ = QFileDialog.getOpenFileName(self, "이미지·로고", "", "이미지 (*.png *.jpg *.jpeg)")
         if f:
-            e = ImageElement(self._new_id("image"), f, 2, 2, 10, 10)
+            e = ImageElement(self._new_id("image"), self._keep_asset(f), 2, 2, 10, 10)
             self._change("이미지 추가", lambda: self.template.elements.append(e))
+
+    def replace_logo(self):
+        ids = self.canvas.selected_ids()
+        if len(ids) != 1:
+            QMessageBox.information(self, "로고 교체", "바꿀 로고(또는 글자·이미지 요소)를 하나 선택하세요.")
+            return
+        f, _ = QFileDialog.getOpenFileName(self, "새 로고 이미지", "", "이미지 (*.png *.jpg *.jpeg)")
+        if f:
+            self.replace_with_image(ids[0], f)
+
+    def replace_with_image(self, eid: str, path: str):
+        """선택한 요소(임시 로고 글자 등)를 같은 자리·같은 크기 상자의 이미지로 바꾼다. 비율은 유지해 상자 안에 맞춘다."""
+        old = self.template.element(eid)
+        if isinstance(old, BarcodeElement):
+            QMessageBox.information(self, "로고 교체", "바코드는 이미지로 바꿀 수 없습니다.")
+            return
+        lay = render_label(self.template, self.values()).layouts.get(eid)
+        x, y = old.x, (lay.box.y if lay else old.y)
+        w, h = getattr(old, "w", 10), getattr(old, "h", 10)
+        new = ImageElement(eid, self._keep_asset(path), x, y, w, h, locked=old.locked,
+                           name=old.name if "로고" in (old.name or "") else "로고")
+        new.name = new.name.replace("(임시 글자, 로고 이미지로 교체)", "").strip() or "로고"
+
+        def fn():
+            i = [e.id for e in self.template.elements].index(eid)
+            self.template.elements[i] = new
+        self._change("로고 교체", fn)
+        self.canvas.select([eid])
 
     def _add_shape(self, i: int):
         if i > 0:

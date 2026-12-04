@@ -223,9 +223,36 @@ def to_eps(dl: DisplayList, title: str = "") -> str:
                     body.append("%s %s %s setrgbcolor" % tuple(_f(v) for v in _hex_to_rgb(it.stroke)))
                     body.append(f"{_f(it.stroke_width)} setlinewidth newpath {path} stroke")
         elif isinstance(it, ImageItem):
-            body.append("% 이미지 요소는 EPS 출력에서 지원 예정(현재 생략)")
+            body.extend(_eps_image(it))
     tail = ["grestore", "showpage", "%%Trailer", "%%EOF"]
     return "\n".join(hdr + body + tail) + "\n"
+
+
+def _eps_image(it: ImageItem) -> list[str]:
+    """PNG/JPG를 EPS에 RGB 이미지로 넣는다(상자 안에 비율 유지, 가운데). 투명 부분은 흰색으로 합성."""
+    from PIL import Image
+
+    im = Image.open(it.path)
+    im.load()
+    if im.mode in ("RGBA", "LA", "P"):
+        im = im.convert("RGBA")
+        bg = Image.new("RGB", im.size, (255, 255, 255))
+        bg.paste(im, mask=im.split()[-1])
+        im = bg
+    else:
+        im = im.convert("RGB")
+    iw, ih = im.size
+    sc = min(it.w / iw, it.h / ih)
+    dw, dh = iw * sc, ih * sc
+    x0, y0 = it.x + (it.w - dw) / 2, it.y + (it.h - dh) / 2
+    hexdata = im.tobytes().hex()
+    lines = ["gsave", f"{_f(x0)} {_f(y0)} translate {_f(dw)} {_f(dh)} scale", "/DeviceRGB setcolorspace",
+             f"<< /ImageType 1 /Width {iw} /Height {ih} /BitsPerComponent 8 /Decode [0 1 0 1 0 1] "
+             f"/ImageMatrix [{iw} 0 0 {ih} 0 0] /DataSource currentfile /ASCIIHexDecode filter >> image"]
+    lines += [hexdata[i:i + 128] for i in range(0, len(hexdata), 128)]
+    lines[-1] += ">"
+    lines.append("grestore")
+    return lines
 
 
 def write_eps(dl: DisplayList, path: str | Path, title: str = "") -> None:

@@ -50,6 +50,18 @@ def test_main_window_flow(app, tmp_path):
     for _ in range(5):
         ed.undo.undo()
     assert len(ed.template.elements) == n0
+    # 로고 교체: 선택한 글자 요소를 같은 자리의 이미지로
+    from PIL import Image as PImage
+    logo = tmp_path / "brand.png"
+    PImage.new("RGB", (100, 30), (0, 0, 0)).save(logo)
+    ed.add_text("BRAND")
+    eid = ed.template.elements[-1].id
+    ed.replace_with_image(eid, str(logo))
+    e = ed.template.element(eid)
+    assert e.type == "image" and "_assets" in e.path and Path(e.path).exists()
+    ed.undo.undo()
+    assert ed.template.element(eid).type == "text"
+    ed.undo.undo()
     # 기본 템플릿 보호: 저장은 새 이름 저장으로 유도, 직접 저장 시 예외
     from labelmaker.layout.template import TemplateStoreError
     with pytest.raises(TemplateStoreError):
