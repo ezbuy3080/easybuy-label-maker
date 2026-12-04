@@ -32,7 +32,7 @@ def test_builtin_template_specs():
     assert all(e.font == "NanumBarunGothic Bold" for e in st.elements + tg.elements if e.type == "text")
 
 
-@pytest.mark.parametrize("tname,values", [(STICKER, SAMPLE_VALUES), (STICKER, DESIGN_STICKER), (TAG, SAMPLE_VALUES), (TAG, DESIGN_TAG)])
+@pytest.mark.parametrize("tname,values", [(STICKER, SAMPLE_VALUES), (STICKER, DESIGN_STICKER), (TAG, SAMPLE_VALUES)])
 def test_default_templates_render_and_reread(tname, values):
     dl = render_label(load_builtin(tname), values)
     assert dl.ok, dl.errors()
@@ -183,3 +183,14 @@ def test_tighten_then_shrink_order():
     lay = dl.layouts["name_value"]
     assert dl.ok, dl.errors()
     assert lay.letter_spacing_used == -0.3 and lay.size_pt_used == 6.75
+
+
+def test_tag_default_two_lines_tighten_then_shrink():
+    """사용자 결정(2026-12-04): 상품택 상품명 2줄 우선. 자간 -0.3pt까지 먼저, 그다음 6.5pt까지 축소, 그래도 넘치면 차단."""
+    dl = render_label(load_builtin(TAG), SAMPLE_VALUES)
+    lay = dl.layouts["name_value"]
+    assert dl.ok and lay.letter_spacing_used == -0.3 and lay.size_pt_used == 6.75
+    blocked = render_label(load_builtin(TAG), DESIGN_TAG)  # 6.5pt로도 2줄 불가
+    assert not blocked.ok and any("넘침" in e for e in blocked.errors())
+    short = render_label(load_builtin(TAG), dict(SAMPLE_VALUES, 상품명="투엘라 여성 반팔 티셔츠"))
+    assert short.ok and short.layouts["name_value"].size_pt_used == 8  # 들어가면 그대로 8pt
