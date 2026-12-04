@@ -148,6 +148,19 @@ class BatchPage(QWidget):
         root.addWidget(note)
         self.last_dir: Path | None = None
 
+    def apply_settings(self, s):
+        """설정 화면의 기본값을 반영(이번 작업에서 화면에서 바꾼 값은 다음 설정 저장 때까지 유지)."""
+        self.out.setText(s.out_dir)
+        for k, c in self.fmt.items():
+            c.setChecked(k in s.formats)
+        self.dpi.setCurrentText(str(s.png_dpi))
+        self.paper.setCurrentText(s.paper)
+        self.gap.setCurrentText(s.gap_mm)
+        i = self.color_break.findData(s.color_break)
+        if i >= 0:
+            self.color_break.setCurrentIndex(i)
+        self.crop.setChecked(s.crop_marks)
+
     def showEvent(self, e):
         super().showEvent(e)
         a = self.state.active_templates

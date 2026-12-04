@@ -117,7 +117,12 @@ def reread_svg(path: str | Path, expected: str, dpi: int = 600) -> CheckResult:
     return CheckResult("재판독(SVG 파일)", PASS if found == [expected] else FAIL, f"판독값 {found}")
 
 
+GS_OVERRIDE: str | None = None  # 설정 화면에서 지정한 Ghostscript 실행 파일
+
+
 def find_ghostscript() -> str | None:
+    if GS_OVERRIDE and Path(GS_OVERRIDE).is_file():
+        return GS_OVERRIDE
     for name in ("gswin64c", "gswin32c", "gs"):
         p = shutil.which(name)
         if p:

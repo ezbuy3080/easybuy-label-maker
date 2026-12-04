@@ -117,3 +117,33 @@ def test_eps_load_in_gui(app, tmp_path):
     assert sum(1 for p in st.products if p.eps_file) == 4
     w.editor_page.dirty = False
     w.close()
+
+
+def test_settings_roundtrip_and_apply(app, tmp_path):
+    from PySide6.QtCore import QSettings
+    from labelmaker.gui.app import MainWindow
+    from labelmaker.gui.settings_dialog import AppSettings, SettingsDialog
+    from labelmaker.gui.state import AppState
+    from labelmaker.verify import reread
+
+    qs = QSettings(str(tmp_path / "s.ini"), QSettings.IniFormat)
+    s = AppSettings(out_dir=str(tmp_path / "out"), formats=["pdf", "png"], png_dpi=300, paper="A3", gap_mm="5",
+                    color_break="page", crop_marks=False, tag_template="예시_아치형_상품택_EZBUY_40x120",
+                    ghostscript="", autosave_sec=0)
+    s.save(qs)
+    s2 = AppSettings.load(qs)
+    assert s2 == s
+    w = MainWindow(AppState(tmp_path / "tpl"))
+    w.apply_settings(s2)
+    bp = w.batch_page
+    assert bp.out.text() == str(tmp_path / "out") and bp.paper.currentText() == "A3"
+    assert not bp.fmt["eps"].isChecked() and bp.fmt["png"].isChecked()
+    assert bp.color_break.currentData() == "page" and not bp.crop.isChecked()
+    assert w.state.active_templates["tag"] == "예시_아치형_상품택_EZBUY_40x120"
+    assert not w.autosave_timer.isActive()
+    d = SettingsDialog(w, s2, w._template_names())
+    assert d.result_settings() == s2
+    assert "예시_아치형_상품택_EZBUY_40x120" in w._template_names()["tag"]
+    reread.GS_OVERRIDE = None
+    w.editor_page.dirty = False
+    w.close()

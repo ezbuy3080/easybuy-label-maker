@@ -18,6 +18,7 @@ from .batch_page import BatchPage
 from .data_page import DataPage
 from .editor_page import EditorPage
 from .state import AppState, data_dir
+from .settings_dialog import AppSettings, SettingsDialog
 from .templates_page import TemplatesPage
 
 
@@ -44,7 +45,41 @@ class MainWindow(QMainWindow):
         self.autosave_path = data_dir() / "autosave.lmjob"
         self.autosave_timer = QTimer(self)
         self.autosave_timer.timeout.connect(self.autosave)
-        self.autosave_timer.start(60_000)
+        self.app_settings = AppSettings.load(self.settings)
+        self.apply_settings(self.app_settings, first=True)
+
+    # 설정 ---------------------------------------------------------------
+    def apply_settings(self, s: AppSettings, first: bool = False):
+        s.apply_runtime()
+        names = self.state.store.names()
+        for kind, n in (("sticker", s.sticker_template), ("tag", s.tag_template)):
+            if n in names and (first or not self.state.products):
+                self.state.active_templates[kind] = n
+        self.batch_page.apply_settings(s)
+        ed = self.editor_page
+        if not ed.dirty and ed.template.name != self.state.active_templates[ed.kind]:
+            ed._load_template(self.state.active_templates[ed.kind])
+        self.autosave_timer.stop()
+        if s.autosave_sec > 0:
+            self.autosave_timer.start(s.autosave_sec * 1000)
+        self.state.templates_changed.emit()
+
+    def _template_names(self) -> dict[str, list[str]]:
+        out: dict[str, list[str]] = {"sticker": [], "tag": []}
+        for n in self.state.store.names():
+            try:
+                out.setdefault(self.state.store.load(n).kind, []).append(n)
+            except Exception:  # noqa: BLE001
+                pass
+        return out
+
+    def open_settings(self):
+        d = SettingsDialog(self, self.app_settings, self._template_names())
+        if d.exec():
+            self.app_settings = d.result_settings()
+            self.app_settings.save(self.settings)
+            self.apply_settings(self.app_settings)
+            self.statusBar().showMessage("설정을 저장했습니다.", 5000)
 
     # 메뉴 ---------------------------------------------------------------
     def _build_menu(self):
@@ -56,6 +91,8 @@ class MainWindow(QMainWindow):
         m.addAction(QAction("다른 이름으로 작업 저장…", self, triggered=lambda: self.save_job(ask=True)))
         self.recent_menu = m.addMenu("최근 작업")
         self._fill_recent()
+        m.addSeparator()
+        m.addAction(QAction("설정…", self, shortcut=QKeySequence("Ctrl+,"), triggered=self.open_settings))
         m.addSeparator()
         m.addAction(QAction("종료", self, triggered=self.close))
         h = self.menuBar().addMenu("도움말")

@@ -1,0 +1,156 @@
+"""설정 화면: 기본 저장 폴더·출력 형식·해상도·모음 용지·기본 템플릿·Ghostscript 위치·자동 저장 간격.
+
+값은 Windows 사용자 설정(QSettings)에 저장되며, 출력 규격(바코드 크기·Quiet Zone 등)은 여기서 바꿀 수 없다.
+"""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field, fields
+from pathlib import Path
+
+from PySide6.QtCore import QSettings
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout,
+                               QLabel, QLineEdit, QPushButton, QSpinBox, QWidget)
+
+from ..verify import reread
+
+COLOR_BREAKS = [("색상 구분 없음", "none"), ("색상이 바뀌면 새 줄", "row"), ("색상이 바뀌면 새 페이지", "page")]
+
+
+@dataclass
+class AppSettings:
+    out_dir: str = str(Path.home() / "Documents" / "EASYBUY_라벨")
+    formats: list = field(default_factory=lambda: ["eps", "pdf", "svg", "png"])
+    png_dpi: int = 600
+    paper: str = "A4"
+    gap_mm: str = "3"
+    color_break: str = "row"
+    crop_marks: bool = True
+    sticker_template: str = "기본_가로형_바코드스티커_80x40"
+    tag_template: str = "기본_세로형_상품택"
+    ghostscript: str = ""
+    autosave_sec: int = 60
+
+    @classmethod
+    def load(cls, qs: QSettings) -> "AppSettings":
+        s = cls()
+        for f in fields(cls):
+            v = qs.value(f"settings/{f.name}")
+            if v is None:
+                continue
+            cur = getattr(s, f.name)
+            try:
+                if isinstance(cur, bool):
+                    v = v if isinstance(v, bool) else str(v).lower() in ("1", "true", "yes")
+                elif isinstance(cur, int):
+                    v = int(v)
+                elif isinstance(cur, list):
+                    v = v if isinstance(v, list) else [x for x in str(v).split(",") if x]
+                else:
+                    v = str(v)
+            except (TypeError, ValueError):
+                continue
+            setattr(s, f.name, v)
+        return s
+
+    def save(self, qs: QSettings) -> None:
+        for k, v in asdict(self).items():
+            qs.setValue(f"settings/{k}", v)
+        qs.sync()
+
+    def apply_runtime(self) -> None:
+        reread.GS_OVERRIDE = self.ghostscript or None
+
+
+class SettingsDialog(QDialog):
+    def __init__(self, parent: QWidget, s: AppSettings, template_names: dict[str, list[str]]):
+        super().__init__(parent)
+        self.setWindowTitle("설정")
+        self.resize(620, 420)
+        self.s = s
+        f = QFormLayout(self)
+        self.out = QLineEdit(s.out_dir)
+        b = QPushButton("찾아보기…")
+        b.clicked.connect(self._browse_out)
+        row = QHBoxLayout()
+        row.addWidget(self.out, 1)
+        row.addWidget(b)
+        f.addRow("기본 저장 폴더", row)
+        fr = QHBoxLayout()
+        self.fmt = {}
+        for k in ("eps", "pdf", "svg", "png"):
+            c = QCheckBox(k.upper())
+            c.setChecked(k in s.formats)
+            self.fmt[k] = c
+            fr.addWidget(c)
+        fr.addStretch(1)
+        f.addRow("기본 파일 형식", fr)
+        self.dpi = QComboBox()
+        self.dpi.addItems(["300", "600", "1200"])
+        self.dpi.setCurrentText(str(s.png_dpi))
+        f.addRow("PNG 해상도(dpi)", self.dpi)
+        self.paper = QComboBox()
+        self.paper.addItems(["A4", "A3"])
+        self.paper.setCurrentText(s.paper)
+        f.addRow("전체 모음 용지", self.paper)
+        self.gap = QComboBox()
+        self.gap.addItems(["2", "3", "5", "0"])
+        self.gap.setCurrentText(s.gap_mm)
+        f.addRow("전체 모음 라벨 간격(mm)", self.gap)
+        self.cb = QComboBox()
+        for lbl, v in COLOR_BREAKS:
+            self.cb.addItem(lbl, v)
+        self.cb.setCurrentIndex([v for _, v in COLOR_BREAKS].index(s.color_break) if s.color_break in [v for _, v in COLOR_BREAKS] else 1)
+        f.addRow("전체 모음 색상 구분", self.cb)
+        self.crop = QCheckBox("재단선 표시")
+        self.crop.setChecked(s.crop_marks)
+        f.addRow("", self.crop)
+        self.tpl = {}
+        for kind, label, cur in (("sticker", "기본 바코드스티커 템플릿", s.sticker_template), ("tag", "기본 상품택 템플릿", s.tag_template)):
+            c = QComboBox()
+            c.addItems(template_names.get(kind, []))
+            if cur in template_names.get(kind, []):
+                c.setCurrentText(cur)
+            self.tpl[kind] = c
+            f.addRow(label, c)
+        self.gs = QLineEdit(s.ghostscript)
+        self.gs.setPlaceholderText("비워 두면 자동으로 찾습니다 (예: C:\\Program Files\\gs\\gs10.04.0\\bin\\gswin64c.exe)")
+        bg = QPushButton("찾아보기…")
+        bg.clicked.connect(self._browse_gs)
+        row2 = QHBoxLayout()
+        row2.addWidget(self.gs, 1)
+        row2.addWidget(bg)
+        f.addRow("Ghostscript 위치", row2)
+        found = reread.find_ghostscript()
+        self.gs_info = QLabel(f"현재 사용: {found}" if found else "Ghostscript를 찾지 못했습니다. EPS 불러오기·EPS 재판독은 '미검증'으로 표시됩니다.")
+        self.gs_info.setWordWrap(True)
+        f.addRow("", self.gs_info)
+        self.auto = QSpinBox()
+        self.auto.setRange(0, 3600)
+        self.auto.setSuffix(" 초 (0 = 끔)")
+        self.auto.setValue(s.autosave_sec)
+        f.addRow("자동 저장 간격", self.auto)
+        note = QLabel("바코드 크기·Quiet Zone·가드바 등 표준 규격은 설정에서 바꿀 수 없습니다.")
+        note.setStyleSheet("color:#666")
+        f.addRow(note)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        f.addRow(bb)
+
+    def _browse_out(self):
+        d = QFileDialog.getExistingDirectory(self, "기본 저장 폴더", self.out.text())
+        if d:
+            self.out.setText(d)
+
+    def _browse_gs(self):
+        p, _ = QFileDialog.getOpenFileName(self, "Ghostscript 실행 파일", "", "실행 파일 (gswin64c.exe gswin32c.exe gs*)")
+        if p:
+            self.gs.setText(p)
+
+    def result_settings(self) -> AppSettings:
+        return AppSettings(out_dir=self.out.text().strip(), formats=[k for k, c in self.fmt.items() if c.isChecked()] or ["pdf"],
+                           png_dpi=int(self.dpi.currentText()), paper=self.paper.currentText(), gap_mm=self.gap.currentText(),
+                           color_break=self.cb.currentData(), crop_marks=self.crop.isChecked(),
+                           sticker_template=self.tpl["sticker"].currentText() or self.s.sticker_template,
+                           tag_template=self.tpl["tag"].currentText() or self.s.tag_template,
+                           ghostscript=self.gs.text().strip(), autosave_sec=self.auto.value())
