@@ -56,6 +56,7 @@ class BatchOptions:
     png_dpi: int = 600
     name_pattern: list[str] = field(default_factory=lambda: list(DEFAULT_NAME_PATTERN))
     verify_files: bool = True  # 저장한 PNG/PDF/SVG/EPS 재판독
+    png_cut_lines: bool = True  # PNG에 택 모양·펀칭(재단선)을 회색 선으로 표시
 
 
 def preflight(t: Template, p: Product) -> tuple[DisplayList, list[str]]:
@@ -111,7 +112,7 @@ def generate(products: list[Product], templates: dict[str, Template], out_dir: s
                     if opts.verify_files:
                         rec.checks.append(reread.reread_eps(path, dl.barcode_value))
                 elif fmt == "png":
-                    qt_render.write_png(dl, path, opts.png_dpi)
+                    qt_render.write_png(dl, path, opts.png_dpi, opts.png_cut_lines)
                     if opts.verify_files:
                         rec.checks.append(reread.reread_png(path, dl.barcode_value))
                 rec.files.append(path)

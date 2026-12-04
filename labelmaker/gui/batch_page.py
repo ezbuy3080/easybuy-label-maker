@@ -77,6 +77,10 @@ class BatchPage(QWidget):
         self.dpi.setCurrentText("600")
         r2.addWidget(QLabel("  PNG 해상도(dpi)"))
         r2.addWidget(self.dpi)
+        self.png_cut = QCheckBox("PNG에 택 모양·펀칭 선 표시")
+        self.png_cut.setChecked(True)
+        self.png_cut.setToolTip("재단선(택 외곽선, 끈 구멍)을 PNG 이미지에 회색 선으로 함께 그립니다. PDF·EPS·SVG에는 항상 별색 재단선으로 들어갑니다.")
+        r2.addWidget(self.png_cut)
         r2.addStretch(1)
         gl.addLayout(r2)
         r3 = QHBoxLayout()
@@ -160,6 +164,7 @@ class BatchPage(QWidget):
         if i >= 0:
             self.color_break.setCurrentIndex(i)
         self.crop.setChecked(s.crop_marks)
+        self.png_cut.setChecked(s.png_cut_lines)
 
     def showEvent(self, e):
         super().showEvent(e)
@@ -208,7 +213,7 @@ class BatchPage(QWidget):
         out = Path(self.out.text()) / self.job.text().strip()
         self.last_dir = out
         templates = {k: self.state.template(k) for k in kinds}
-        opts = BatchOptions(formats=fmts, png_dpi=int(self.dpi.currentText()))
+        opts = BatchOptions(formats=fmts, png_dpi=int(self.dpi.currentText()), png_cut_lines=self.png_cut.isChecked())
         self.thread = QThread(self)
         sheet_opts = None
         if self.chk_sheet.isChecked():
@@ -216,7 +221,7 @@ class BatchPage(QWidget):
             sheet_opts = SheetOptions(paper=self.paper.currentText(), landscape=self.landscape.isChecked(),
                                       gap_x=g, gap_y=g, crop_marks=self.crop.isChecked(),
                                       color_break=self.color_break.currentData(), formats=fmts,
-                                      png_dpi=int(self.dpi.currentText()))
+                                      png_dpi=int(self.dpi.currentText()), png_cut_lines=self.png_cut.isChecked())
         self.worker = Worker(work, templates, out, opts, sheet_opts)
         self.worker.moveToThread(self.thread)
         self.thread.started.connect(self.worker.run)

@@ -37,7 +37,12 @@ def build_path(it: PathItem, scale: float = 1.0, ox: float = 0.0, oy: float = 0.
     return p
 
 
-def paint(painter, dl: DisplayList, scale: float, pixel_snap_bars: bool = False, screen: bool = False) -> None:
+PNG_CUT_COLOR = "#A0A0A0"  # PNG에 넣는 택 외곽선·펀칭 선(회색, 0.15mm)
+PNG_CUT_MM = 0.15
+
+
+def paint(painter, dl: DisplayList, scale: float, pixel_snap_bars: bool = False, screen: bool = False,
+          cut_lines: bool = False) -> None:
     """painter 좌표계(px)에 scale(px/mm)로 그린다. pixel_snap_bars: 막대 경계를 픽셀에 맞춤(PNG).
     screen: 편집기 화면이면 재단선·안내선도 표시. PNG 파일에는 재단선·안내선을 넣지 않는다."""
     from PySide6.QtCore import QRectF, Qt
@@ -65,10 +70,15 @@ def paint(painter, dl: DisplayList, scale: float, pixel_snap_bars: bool = False,
             painter.setBrush(QBrush(QColor(it.color)))
             painter.drawPath(build_path(it, scale))
         elif isinstance(it, ShapeItem):
-            if it.role in ("cut", "guide") and not screen:
+            if it.role == "guide" and not screen:
+                continue
+            if it.role == "cut" and not (screen or cut_lines):
                 continue
             path = build_path(PathItem(it.ops), scale)
-            if it.role == "cut":
+            if it.role == "cut" and not screen:  # PNG 파일: 택 모양·펀칭이 보이도록 회색 선
+                painter.setPen(QPen(QColor(PNG_CUT_COLOR), max(PNG_CUT_MM * scale, 1.0)))
+                painter.setBrush(Qt.NoBrush)
+            elif it.role == "cut":
                 pen = QPen(QColor("#EC008C"), 0)  # 화면 1px 마젠타
                 painter.setPen(pen)
                 painter.setBrush(Qt.NoBrush)
@@ -90,7 +100,7 @@ def paint(painter, dl: DisplayList, scale: float, pixel_snap_bars: bool = False,
                                          sc.width(), sc.height()), sc)
 
 
-def render_image(dl: DisplayList, dpi: int = 600):
+def render_image(dl: DisplayList, dpi: int = 600, cut_lines: bool = False):
     _ensure_app()
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QImage, QPainter
@@ -103,13 +113,14 @@ def render_image(dl: DisplayList, dpi: int = 600):
     img.setDotsPerMeterY(round(dpi / 0.0254))
     p = QPainter(img)
     p.setRenderHint(QPainter.Antialiasing, True)
-    paint(p, dl, scale, pixel_snap_bars=True)
+    paint(p, dl, scale, pixel_snap_bars=True, cut_lines=cut_lines)
     p.end()
     return img
 
 
-def write_png(dl: DisplayList, path: str | Path, dpi: int = 600) -> None:
-    img = render_image(dl, dpi)
+def write_png(dl: DisplayList, path: str | Path, dpi: int = 600, cut_lines: bool = False) -> None:
+    """cut_lines: 재단선(택 외곽선·펀칭 구멍)을 회색 선으로 함께 그린다."""
+    img = render_image(dl, dpi, cut_lines)
     if not img.save(str(path), "PNG"):
         raise IOError(f"PNG 저장 실패: {path}")
 

@@ -31,6 +31,7 @@ class AppSettings:
     ghostscript: str = ""
     autosave_sec: int = 60
     auto_english_color: bool = True
+    png_cut_lines: bool = True
 
     @classmethod
     def load(cls, qs: QSettings) -> "AppSettings":
@@ -145,6 +146,9 @@ class SettingsDialog(QDialog):
         self.dpi.addItems(["300", "600", "1200"])
         self.dpi.setCurrentText(str(s.png_dpi))
         f.addRow("PNG 해상도(dpi)", self.dpi)
+        self.png_cut = QCheckBox("PNG에 택 모양·펀칭 선(회색) 표시")
+        self.png_cut.setChecked(s.png_cut_lines)
+        f.addRow("", self.png_cut)
         self.paper = QComboBox()
         self.paper.addItems(["A4", "A3"])
         self.paper.setCurrentText(s.paper)
@@ -218,4 +222,4 @@ class SettingsDialog(QDialog):
                            sticker_template=self.tpl["sticker"].currentText() or self.s.sticker_template,
                            tag_template=self.tpl["tag"].currentText() or self.s.tag_template,
                            ghostscript=self.gs.text().strip(), autosave_sec=self.auto.value(),
-                           auto_english_color=self.auto_en.isChecked())
+                           auto_english_color=self.auto_en.isChecked(), png_cut_lines=self.png_cut.isChecked())

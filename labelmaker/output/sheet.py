@@ -35,6 +35,7 @@ class SheetOptions:
     color_break: str = "none"  # none | row(색상이 바뀌면 새 줄) | page(색상이 바뀌면 새 페이지)
     formats: tuple = ("pdf",)  # pdf(여러 쪽 1개 파일) | eps | svg | png(쪽마다 파일 1개)
     png_dpi: int = 600
+    png_cut_lines: bool = True  # PNG에 택 모양·펀칭(재단선)을 회색 선으로 표시
 
     def page_size(self) -> tuple[float, float]:
         w, h = PAPERS.get(self.paper, (self.custom_w, self.custom_h))
@@ -201,7 +202,7 @@ def write_sheet_files(lay: "SheetLayout", base: Path, opts: SheetOptions, title:
             elif fmt == "svg":
                 write_svg(dl, p, title)
             else:
-                write_png(dl, p, opts.png_dpi)
+                write_png(dl, p, opts.png_dpi, opts.png_cut_lines)
             paths.append(p)
     return paths
 

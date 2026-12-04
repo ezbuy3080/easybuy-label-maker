@@ -353,3 +353,29 @@ def test_tag_color_wraps_only_when_long():
     lay = two.layouts["color_value"]
     assert len(lay.ink) == 2 and lay.size_pt_used == 8
     assert two.layouts["price_value"].ink[0].y > lay.ink[1].y2  # 가격 줄이 아래로 밀림, 겹침 없음
+
+
+def test_png_shows_tag_shape_and_hole(tmp_path):
+    """PNG에도 택 외곽선·펀칭 구멍(재단선)을 회색 선으로 그린다. 끄면 그리지 않는다."""
+    import numpy as np
+    from PIL import Image as PImage
+    from labelmaker.render.qt_render import write_png
+    t = load_builtin(ARCH)
+    dl = render_label(t, ARCH_VALUES)
+    hole = t.element("hole")
+    dpi = 300
+    px = lambda mm: int(round(mm / 25.4 * dpi))  # noqa: E731
+    for on in (True, False):
+        f = tmp_path / f"{on}.png"
+        write_png(dl, f, dpi, cut_lines=on)
+        a = np.asarray(PImage.open(f).convert("L")).astype(int)
+        col = a[:, px(20)]  # 가운데 세로줄: 아치 꼭대기와 구멍 위·아래 테두리
+        top = col[: px(1)].min()
+        ring = col[px(hole.y) - 2: px(hole.y) + 3].min()
+        side = a[px(60), : px(0.5)].min()  # 왼쪽 세로 외곽선
+        if on:
+            assert top < 200 and ring < 200 and side < 200
+        else:
+            assert top > 250 and ring > 250 and side > 250
+    res = generate([Product(2, dict(ARCH_VALUES))], {"tag": t}, tmp_path / "o", BatchOptions(formats=("png",)))
+    assert {c.name: c.result for c in res[0].checks}["재판독(PNG 파일)"] == reread.PASS
