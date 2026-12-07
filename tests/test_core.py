@@ -93,7 +93,8 @@ def test_sample_excel_structure():
     p = ps[0]
     assert p.row_number == 2
     assert p.get("바코드번호") == "8800428137546"
-    assert p.get("상품명") == "투엘라 여성 에어로나 메쉬 라운드 반팔 티셔츠"  # 브랜드 포함(사용자 결정)
+    # 엑셀 브랜드명 열(투엘라)과 같은 앞 글자는 브랜드 칸으로: 스티커는 '브랜드 상품명', 상품택은 상품명만
+    assert (p.get("브랜드"), p.get("상품명")) == ("투엘라", "여성 에어로나 메쉬 라운드 반팔 티셔츠")
     assert p.get("상품코드") == "W8ST17"
     assert p.get("한글색상") == "네이비" and p.get("영문색상") == "NAVY" and p.get("사이즈") == "S"
     validate_products(ps)

@@ -143,7 +143,7 @@ def write_report(products: list[Product], records: list[OutputRecord], path: str
     from openpyxl.styles import Font, PatternFill
 
     wb = openpyxl.Workbook()
-    head = ["엑셀 행", "상태", "상품명", "상품코드", "한글색상", "영문색상", "사이즈", "판매가격", "바코드번호",
+    head = ["엑셀 행", "상태", "브랜드", "상품명", "상품코드", "한글색상", "영문색상", "사이즈", "판매가격", "바코드번호",
             "출력수량", "EPS 파일", "수정한 항목", "오류·확인 내용"]
 
     def sheet(title, rows, header=head):
@@ -161,7 +161,7 @@ def write_report(products: list[Product], records: list[OutputRecord], path: str
 
     def prow(p: Product):
         v = p.values()
-        return [p.row_number, p.status, v["상품명"], v["상품코드"], v["한글색상"], v["영문색상"], v["사이즈"],
+        return [p.row_number, p.status, v["브랜드"], v["상품명"], v["상품코드"], v["한글색상"], v["영문색상"], v["사이즈"],
                 v["판매가격"], v["바코드번호"], p.quantity, p.eps_file, ", ".join(p.overrides),
                 " / ".join(f"[{i.level}] {i.message}" for i in p.issues)]
 

@@ -19,7 +19,7 @@ from ..layout.template import BarcodeElement, ImageElement, ShapeElement, Templa
 from .canvas import Canvas, Ruler
 from .state import KIND_LABEL, AppState
 
-FIELD_TOKENS = ["{상품명}", "{상품코드}", "{한글색상}", "{영문색상}", "{사이즈}", "{판매가격}", "{바코드번호}",
+FIELD_TOKENS = ["{브랜드} {상품명}", "{브랜드}", "{상품명}", "{상품코드}", "{한글색상}", "{영문색상}", "{사이즈}", "{판매가격}", "{바코드번호}",
                 "({상품코드})", "({영문색상})", "{영문색상}({한글색상})", "{판매가격}원"]
 SHAPE_LABELS = [("사각형", "rect"), ("둥근 사각형", "rounded"), ("위가 둥근 택 모양", "arch"),
                 ("원·타원", "ellipse"), ("선", "line")]
@@ -27,7 +27,7 @@ ROLE_LABELS = [("인쇄함", "print"), ("재단선(CutContour, 인쇄 안 함)",
 
 ALIGN = [("왼쪽", "left"), ("가운데", "center"), ("오른쪽", "right"), ("균등 배분", "distribute")]
 VALIGN = [("위", "top"), ("가운데", "middle"), ("아래", "bottom")]
-PREVIEW_VALUES = {"sticker": {"상품명": "여성 엘로아 소로나 반바지", "상품코드": "W8SS02", "한글색상": "웜그레이",
+PREVIEW_VALUES = {"sticker": {"브랜드": "투엘라", "상품명": "여성 엘로아 소로나 반바지", "상품코드": "W8SS02", "한글색상": "웜그레이",
                               "영문색상": "WARM GRAY", "사이즈": "S", "판매가격": "39000", "바코드번호": "8800428136648"},
                   "tag": {"상품명": "남성 윈터하이브 폴라플리스 반집업 티셔츠", "상품코드": "M6WT03", "한글색상": "블랙",
                           "영문색상": "BLACK", "사이즈": "95", "판매가격": "119000", "바코드번호": "8800409591084"}}

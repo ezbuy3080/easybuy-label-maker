@@ -16,7 +16,9 @@ from pathlib import Path
 from ..barcode import ean13
 
 FIELD_RE = re.compile(r"\{([^{}]+)\}")
-KNOWN_FIELDS = {"상품명", "상품코드", "한글색상", "영문색상", "사이즈", "판매가격", "바코드번호"}
+# 비어 있어도 출력을 막지 않는 필드(빈 값이면 그 자리와 앞뒤 겹친 공백을 지움)
+OPTIONAL_FIELDS = {"브랜드"}
+KNOWN_FIELDS = {"브랜드", "상품명", "상품코드", "한글색상", "영문색상", "사이즈", "판매가격", "바코드번호"}
 SCHEMA_VERSION = 1
 
 

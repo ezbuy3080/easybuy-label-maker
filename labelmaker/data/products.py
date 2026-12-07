@@ -99,6 +99,11 @@ def products_from_sheet(sheet: Sheet, mapping: Mapping) -> list[Product]:
                     issues.append(Issue(ERROR, f, f"열 '{src.column}'을(를) 찾을 수 없습니다.", "parse"))
                     continue
                 original[f] = apply_delimiter(row[col_index[src.column]], src.after_delimiter)
+        brand, name = original.get("브랜드", "").strip(), original.get("상품명", "").strip()
+        if brand and name.startswith(brand + " ") and name[len(brand):].strip():
+            # 엑셀 브랜드 열 값과 글자가 정확히 같을 때만 상품명 앞에서 뺀다(스티커는 '브랜드 상품명'으로 다시 합쳐 출력)
+            original["상품명"] = name[len(brand):].strip()
+            original["_브랜드포함상품명"] = name
         p = Product(row_number=r + 1, original=original, issues=issues)
         products.append(p)
     return products
@@ -178,6 +183,22 @@ def summary(products: list[Product]) -> dict[str, int]:
         s[p.status] += 1
         s["출력수량"] += p.quantity
     return s
+
+
+def split_brand(products: list[Product], brand: str) -> int:
+    """상품명이 '브랜드 '로 시작하는 상품만 브랜드 칸으로 옮긴다(사용자가 적은 브랜드 글자와 정확히 같을 때만).
+    추정하지 않으며 원래 값은 보존되어 되돌릴 수 있다. 바뀐 상품 수를 돌려준다."""
+    brand = brand.strip()
+    if not brand:
+        return 0
+    n = 0
+    for p in products:
+        name = p.get("상품명").strip()
+        if name.startswith(brand + " ") and name[len(brand):].strip():
+            p.set("브랜드", brand)
+            p.set("상품명", name[len(brand):].strip())
+            n += 1
+    return n
 
 
 def replace_text(products: list[Product], field: str, find: str, repl: str) -> int:

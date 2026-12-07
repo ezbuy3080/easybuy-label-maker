@@ -5,12 +5,13 @@
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 from ..barcode import ean13
 from ..data.products import format_price
 from .fonts import PT_TO_MM, FontNotFound, LoadedFont, get_font
-from .template import FIELD_RE, KNOWN_FIELDS, BarcodeElement, ImageElement, ShapeElement, Template, TextElement
+from .template import FIELD_RE, KNOWN_FIELDS, OPTIONAL_FIELDS, BarcodeElement, ImageElement, ShapeElement, Template, TextElement
 
 EPS = 1e-6
 
@@ -145,13 +146,17 @@ def substitute(content: str, values: dict[str, str]) -> tuple[str, list[str]]:
             return ""
         v = (values.get(key) or "").strip()
         if not v:
-            missing.append(key)
+            if key not in OPTIONAL_FIELDS:
+                missing.append(key)
             return ""
         if key == "판매가격":
             v = format_price(v)
         return v
 
-    return FIELD_RE.sub(rep, content), missing
+    out = FIELD_RE.sub(rep, content)
+    if any(f"{{{k}}}" in content for k in OPTIONAL_FIELDS):
+        out = "\n".join(re.sub(r" {2,}", " ", line).strip() for line in out.split("\n"))
+    return out, missing
 
 
 def _break_long_word(word: str, font: LoadedFont, size: float, ls: float, width: float) -> list[str]:

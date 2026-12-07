@@ -402,3 +402,20 @@ def test_default_templates_have_cut_outline():
         el = next(e for e in t.elements if e.id == "outline")
         assert (el.type, el.shape, el.role) == ("shape", "rect", "cut")
         assert (el.x, el.y, el.w, el.h) == (0, 0, t.width_mm, t.height_mm)
+
+
+def test_brand_only_on_sticker():
+    """브랜드 칸: 스티커는 '브랜드 상품명', 상품택은 상품명만. 브랜드가 비어도 출력은 막지 않는다."""
+    from labelmaker.data.products import Product, split_brand
+    from labelmaker.layout.engine import substitute
+    assert substitute("{브랜드} {상품명}", {"브랜드": "", "상품명": "여성 티셔츠"}) == ("여성 티셔츠", [])
+    assert substitute("{브랜드} {상품명}", {"브랜드": "투엘라", "상품명": "여성 티셔츠"}) == ("투엘라 여성 티셔츠", [])
+    ps = [Product(2, {"상품명": "투엘라 여성 티셔츠"}), Product(3, {"상품명": "투엘라스 바지"}), Product(4, {"상품명": "투엘라"})]
+    assert split_brand(ps, "투엘라") == 1
+    assert (ps[0].get("브랜드"), ps[0].get("상품명")) == ("투엘라", "여성 티셔츠")
+    assert ps[0].original["상품명"] == "투엘라 여성 티셔츠"  # 원래 값 보존
+    assert ps[1].get("상품명") == "투엘라스 바지" and ps[2].get("상품명") == "투엘라"
+    st = load_builtin("기본_가로형_바코드스티커_80x40")
+    assert next(e for e in st.elements if e.id == "name").content == "{브랜드} {상품명}"
+    tg = load_builtin("기본_세로형_상품택")
+    assert "{브랜드}" not in next(e for e in tg.elements if e.id == "name_value").content

@@ -15,7 +15,7 @@ from ..data.mapping import FIELDS, FieldSource, Mapping, auto_detect
 from ..data.products import CHECK, ERROR, OK, products_from_sheet
 from .state import AppState
 
-EDIT_FIELDS = ["상품명", "상품코드", "한글색상", "영문색상", "사이즈", "판매가격", "바코드번호", "출력수량"]
+EDIT_FIELDS = ["브랜드", "상품명", "상품코드", "한글색상", "영문색상", "사이즈", "판매가격", "바코드번호", "출력수량"]
 COLS = ["선택", "상태"] + EDIT_FIELDS + ["엑셀 행", "EPS 파일", "오류·확인 내용"]
 STATUS_COLOR = {OK: QColor("#E6F4EA"), CHECK: QColor("#FFF4D6"), ERROR: QColor("#FDE2E1")}
 EDITED_COLOR = QColor("#DCEBFF")
@@ -224,6 +224,9 @@ class DataPage(QWidget):
         b_en = QPushButton("영문색상 자동 변환")
         b_en.setToolTip("한글색상을 색상 사전으로 영문 색상으로 바꿉니다(예: 웜그레이 → WARM GRAY). 체크한 상품이 없으면 전체. 엑셀 원래 값은 보존됩니다.")
         b_en.clicked.connect(self.auto_english)
+        b_brand = QPushButton("상품명에서 브랜드 분리…")
+        b_brand.setToolTip("상품명 앞의 브랜드(예: 투엘라)를 '브랜드' 칸으로 옮깁니다. 바코드 스티커는 브랜드+상품명, 상품택은 상품명만 나옵니다.")
+        b_brand.clicked.connect(self.split_brand)
         b_del = QPushButton("체크한 상품 삭제")
         b_del.setToolTip("체크한 상품을 이 작업 목록에서 뺍니다. 엑셀 원본 파일은 바뀌지 않습니다.")
         b_del.clicked.connect(self.delete_checked)
@@ -232,7 +235,7 @@ class DataPage(QWidget):
         b_clear.clicked.connect(self.clear_all)
         frow.addWidget(self.search, 1)
         frow.addWidget(self.status_filter)
-        for b in (b_all, b_none, b_ok, b_bulk, b_en, b_del, b_clear):
+        for b in (b_all, b_none, b_ok, b_bulk, b_brand, b_en, b_del, b_clear):
             frow.addWidget(b)
         root.addLayout(frow)
 
@@ -520,6 +523,28 @@ class DataPage(QWidget):
         self.sheet.clear()
         self.sheet.blockSignals(False)
         self.status_message.emit("데이터를 모두 지웠습니다. 엑셀을 불러오세요.")
+
+    def split_brand(self, brand: str | None = None):
+        from collections import Counter
+
+        from PySide6.QtWidgets import QInputDialog
+
+        from ..data.products import split_brand
+        targets = [p for p in self.state.products if p.selected] or list(self.state.products)
+        if not targets:
+            return 0
+        if brand is None:
+            first = Counter(p.get("상품명").split(" ")[0] for p in targets if " " in p.get("상품명").strip())
+            guess = first.most_common(1)[0][0] if first else ""
+            brand, ok = QInputDialog.getText(self, "상품명에서 브랜드 분리",
+                                             "상품명 앞에서 뺄 브랜드 글자를 확인하세요.\n이 글자로 시작하는 상품만 바뀝니다(체크한 상품이 없으면 전체).",
+                                             text=guess)
+            if not ok:
+                return 0
+        n = split_brand(targets, brand)
+        self.state.revalidate()
+        self.status_message.emit(f"브랜드 분리: {n}개 상품의 상품명 앞 '{brand.strip()}'을(를) 브랜드 칸으로 옮겼습니다. 원래 값은 보존됩니다.")
+        return n
 
     def bulk_edit(self):
         targets = [p for p in self.state.products if p.selected]
