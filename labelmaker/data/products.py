@@ -92,6 +92,9 @@ def products_from_sheet(sheet: Sheet, mapping: Mapping) -> list[Product]:
                         issues.append(Issue(CHECK, "", f"'{src.split_from}' 값이 '상품명(품번) 색상 사이즈' 형식이 아니어서 분리하지 않았습니다: {raw}", "parse"))
                 parts = split_cache[src.split_from]
                 original[f] = parts[src.part] if parts else ""
+                if f == "사이즈" and src.column and src.column in col_index:
+                    # 상세상품명에서 사이즈를 꺼낼 때 사이즈 열은 비교용으로만 보관
+                    original["_사이즈열"] = apply_delimiter(row[col_index[src.column]], src.after_delimiter)
                 if parts is not None and src.part == "name":
                     original["_분리사이즈"] = parts["size"]
             elif src.column:
@@ -149,6 +152,9 @@ def validate_products(products: list[Product]) -> None:
         split_size = p.original.get("_분리사이즈")
         if split_size and p.get("사이즈") and split_size != p.get("사이즈") and "사이즈" not in p.overrides:
             p.issues.append(Issue(CHECK, "사이즈", f"상세상품명의 사이즈({split_size})와 사이즈 열({p.get('사이즈')})이 다릅니다."))
+        col_size = p.original.get("_사이즈열")
+        if col_size and p.get("사이즈") and col_size != p.get("사이즈") and "사이즈" not in p.overrides:
+            p.issues.append(Issue(CHECK, "사이즈", f"상세상품명에서 꺼낸 사이즈({p.get('사이즈')})를 씁니다. 사이즈 열 값({col_size})과 다릅니다."))
 
     by_code: dict[str, list[Product]] = defaultdict(list)
     for p in products:

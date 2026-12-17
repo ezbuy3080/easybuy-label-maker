@@ -52,6 +52,7 @@ class MainWindow(QMainWindow):
     def apply_settings(self, s: AppSettings, first: bool = False):
         s.apply_runtime()
         self.state.auto_english_color = s.auto_english_color
+        self.state.size_from_detail = s.size_from_detail
         names = self.state.store.names()
         for kind, n in (("sticker", s.sticker_template), ("tag", s.tag_template)):
             if n in names and (first or not self.state.products):

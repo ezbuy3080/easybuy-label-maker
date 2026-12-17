@@ -284,9 +284,8 @@ class Canvas(QGraphicsView):
             while y <= H + 1e-9:
                 painter.drawLine(QPointF(0, y), QPointF(W, y))
                 y += self.grid_mm
-        geo = self.dl.barcode_geometry
-        if geo is not None:
-            bars = [it for it in self.dl.items if type(it).__name__ == "BarItem"]
+        for eid, _v, geo in (self.dl.barcodes or ([("", "", self.dl.barcode_geometry)] if self.dl.barcode_geometry else [])):
+            bars = [it for it in self.dl.items if type(it).__name__ == "BarItem" and (not eid or it.element_id == eid)]
             if bars:
                 x0 = min(b.x for b in bars)
                 y0 = min(b.y for b in bars)

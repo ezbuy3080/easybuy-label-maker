@@ -108,19 +108,19 @@ def generate(products: list[Product], templates: dict[str, Template], out_dir: s
                 if fmt == "pdf":
                     vector.write_pdf(vdl, path, title)
                     if opts.verify_files:
-                        rec.checks.append(reread.reread_pdf(path, dl.barcode_value))
+                        rec.checks.append(reread.reread_pdf(path, reread.expected_values(dl)))
                 elif fmt == "svg":
                     vector.write_svg(vdl, path, title)
                     if opts.verify_files:
-                        rec.checks.append(reread.reread_svg(path, dl.barcode_value))
+                        rec.checks.append(reread.reread_svg(path, reread.expected_values(dl)))
                 elif fmt == "eps":
                     vector.write_eps(vdl, path, title)
                     if opts.verify_files:
-                        rec.checks.append(reread.reread_eps(path, dl.barcode_value))
+                        rec.checks.append(reread.reread_eps(path, reread.expected_values(dl)))
                 elif fmt == "png":
                     qt_render.write_png(dl, path, opts.png_dpi, opts.png_cut_lines)
                     if opts.verify_files:
-                        rec.checks.append(reread.reread_png(path, dl.barcode_value))
+                        rec.checks.append(reread.reread_png(path, reread.expected_values(dl)))
                 rec.files.append(path)
             failed = [c for c in rec.checks if c.result == reread.FAIL]
             if failed:

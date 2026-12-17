@@ -640,6 +640,7 @@ class EditorPage(QWidget):
                      ("min_letter_spacing_pt", "자간 최소값", self._spin(e.min_letter_spacing_pt, -5, 0, 0.05, 2, " pt")),
                      ("auto_shrink", "넘치면 자동 축소(명시적 허용)", QCheckBox()),
                      ("min_size_pt", "자동 축소 최소 크기", self._spin(e.min_size_pt, 2, 200, 0.5, 1, " pt")),
+                     ("stroke_pt", "글자 외곽선(0=없음)", self._spin(e.stroke_pt, 0, 3, 0.05, 2, " pt")),
                      ("locked", "위치 잠금", QCheckBox())]
             for attr, _l, w in rows:
                 if isinstance(w, QCheckBox):
@@ -650,13 +651,17 @@ class EditorPage(QWidget):
             fb.addItems(fonts.available_fonts())
             fb.setCurrentText(e.digit_font)
             mag = e.width_mm / ean13.STD_WIDTH_MM
-            info = QLabel(f"배율 {mag * 100:.1f}% · X {ean13.STD_X_MM * mag:.3f}mm · 바 높이 {ean13.STD_BAR_HEIGHT_MM * mag:.2f}mm\n"
-                          f"허용 너비 {ean13.STD_WIDTH_MM * 0.8:.2f}~{ean13.STD_WIDTH_MM * 2:.2f}mm. 높이는 비율로 자동 결정되며\n"
-                          "막대·간격·가드바·숫자 배치는 표준 엔진이 보호합니다(개별 편집 불가).")
+            std_h = ean13.STD_BAR_HEIGHT_MM * mag
+            hnote = (f"바 높이 {e.bar_height_mm:.2f}mm(단축, 표준 {std_h:.2f}mm)" if e.bar_height_mm
+                     else f"바 높이 {std_h:.2f}mm(표준 비율)")
+            info = QLabel(f"배율 {mag * 100:.1f}% · X {ean13.STD_X_MM * mag:.3f}mm · {hnote}\n"
+                          f"허용 너비 {ean13.STD_WIDTH_MM * 0.8:.2f}~{ean13.STD_WIDTH_MM * 2:.2f}mm. 바 높이를 0으로 두면 표준 비율 높이,\n"
+                          "값을 넣으면 단축 바코드(경고 표시)입니다. 막대·간격·가드바·숫자 배치는 표준 엔진이 보호합니다.")
             info.setWordWrap(True)
             rows += [("x", "X (Quiet Zone 포함 왼쪽)", self._spin(e.x, -50, 500, 0.1, 2, " mm")),
                      ("y", "Y (막대 위)", self._spin(e.y, -50, 500, 0.1, 2, " mm")),
                      ("width_mm", "전체 너비(여백 포함)", self._spin(e.width_mm, ean13.STD_WIDTH_MM * 0.8, ean13.STD_WIDTH_MM * 2, 0.05, 2, " mm")),
+                     ("bar_height_mm", "바 높이(0=표준, 가드바 제외)", self._spin(e.bar_height_mm or 0.0, 0, 50, 0.1, 2, " mm")),
                      ("digit_font", "고유번호 글꼴", fb),
                      ("digit_size_pt", "고유번호 크기", self._spin(e.digit_size_pt, 4, 20, 0.1, 1, " pt")),
                      ("locked", "위치 잠금", QCheckBox())]
@@ -686,8 +691,10 @@ class EditorPage(QWidget):
                      ("w", "폭(선: 가로 길이)", self._spin(e.w, -500, 500, 0.1, 2, " mm")),
                      ("h", "높이(선: 세로 길이)", self._spin(e.h, -500, 500, 0.1, 2, " mm")),
                      ("radius", "모서리 반지름(택: 0=반원)", self._spin(e.radius, 0, 250, 0.1, 2, " mm")),
+                     ("radius_y", "모서리 세로 반지름(0=같음)", self._spin(e.radius_y, 0, 250, 0.1, 2, " mm")),
                      ("stroke", "선 색(비우면 없음)", QLineEdit(e.stroke)),
                      ("stroke_width", "선 굵기", self._spin(e.stroke_width, 0, 10, 0.05, 2, " mm")),
+                     ("dash", "점선(선 간격 mm, 비우면 실선)", QLineEdit(e.dash)),
                      ("fill", "채우기 색(비우면 없음)", QLineEdit(e.fill)),
                      ("locked", "위치 잠금", QCheckBox())]
             rows[-1][2].setChecked(e.locked)

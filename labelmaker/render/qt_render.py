@@ -66,8 +66,13 @@ def paint(painter, dl: DisplayList, scale: float, pixel_snap_bars: bool = False,
             else:
                 painter.drawRect(QRectF(it.x * scale, it.y * scale, it.w * scale, it.h * scale))
         elif isinstance(it, PathItem):
-            painter.setPen(Qt.NoPen)
-            painter.setBrush(QBrush(QColor(it.color)))
+            if it.stroke_width > 0:
+                pen = QPen(QColor(it.stroke_color or it.color), it.stroke_width * scale, Qt.SolidLine, Qt.FlatCap, Qt.MiterJoin)
+                pen.setMiterLimit(5.0)  # Qt는 선 굵기 절반 단위 → PDF 기본 10과 같음
+                painter.setPen(pen)
+            else:
+                painter.setPen(Qt.NoPen)
+            painter.setBrush(QBrush(QColor(it.color)) if it.fill else Qt.NoBrush)
             painter.drawPath(build_path(it, scale))
         elif isinstance(it, ShapeItem):
             if it.role == "guide" and not screen:
@@ -87,7 +92,14 @@ def paint(painter, dl: DisplayList, scale: float, pixel_snap_bars: bool = False,
                 painter.setPen(pen)
                 painter.setBrush(Qt.NoBrush)
             else:
-                painter.setPen(QPen(QColor(it.stroke), it.stroke_width * scale) if it.stroke else Qt.NoPen)
+                if it.stroke:
+                    pen = QPen(QColor(it.stroke), it.stroke_width * scale)
+                    if it.dash and it.stroke_width > 0:
+                        pen.setCapStyle(Qt.FlatCap)
+                        pen.setDashPattern([max(d / it.stroke_width, 1e-3) for d in it.dash])  # Qt: 선 굵기 단위
+                    painter.setPen(pen)
+                else:
+                    painter.setPen(Qt.NoPen)
                 painter.setBrush(QBrush(QColor(it.fill)) if it.fill else Qt.NoBrush)
             painter.drawPath(path)
         elif isinstance(it, ImageItem):

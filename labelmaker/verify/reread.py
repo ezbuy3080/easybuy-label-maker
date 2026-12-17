@@ -24,12 +24,35 @@ class CheckResult:
     detail: str = ""
 
 
+def expected_values(dl: DisplayList) -> list[str]:
+    """라벨에 그린 모든 바코드 번호(바코드가 2개인 상품택이면 2개)."""
+    return list(dl.barcode_values) if dl.barcodes else ([dl.barcode_value] if dl.barcode_value else [])
+
+
+def _same(found: list[str], expected) -> bool:
+    exp = [expected] if isinstance(expected, str) else list(expected)
+    return sorted(found) == sorted(exp)
+
+
 def check_structure(dl: DisplayList) -> list[CheckResult]:
-    """그려진 막대를 다시 모듈로 읽어 번호·X-dimension·높이·Quiet Zone을 확인한다."""
-    geo = dl.barcode_geometry
-    if geo is None:
+    """그려진 막대를 다시 모듈로 읽어 번호·X-dimension·높이·Quiet Zone을 확인한다(라벨 안 바코드마다)."""
+    if dl.barcode_geometry is None:
         return [CheckResult("바코드 구조", FAIL, "바코드가 생성되지 않았습니다.")]
-    bars = [b for b in dl.items if isinstance(b, BarItem)]
+    entries = dl.barcodes or [("", dl.barcode_value, dl.barcode_geometry)]
+    out: list[CheckResult] = []
+    for n, (eid, value, geo) in enumerate(entries):
+        bars = [b for b in dl.items if isinstance(b, BarItem) and (not eid or b.element_id == eid)]
+        res = _check_one(bars, value, geo)
+        if len(entries) > 1:
+            for r in res:
+                r.name = f"{r.name} [바코드 {n + 1}]"
+        out += res
+    return out
+
+
+def _check_one(bars: list, value: str, geo) -> list[CheckResult]:
+    if not bars:
+        return [CheckResult("바코드 구조", FAIL, "막대가 없습니다.")]
     x = geo.x_dim_mm
     origin = min(b.x for b in bars)  # 시작 가드바 첫 막대 = 심볼 시작
     bits = ["0"] * ean13.SYMBOL_MODULES
@@ -44,8 +67,8 @@ def check_structure(dl: DisplayList) -> list[CheckResult]:
                 bits[k] = "1"
     decoded = ean13.decode_modules("".join(bits))
     res = [
-        CheckResult("막대 패턴 역해석", PASS if decoded == dl.barcode_value else FAIL,
-                    f"해석값 {decoded}, 기대값 {dl.barcode_value}"),
+        CheckResult("막대 패턴 역해석", PASS if decoded == value else FAIL,
+                    f"해석값 {decoded}, 기대값 {value}"),
         CheckResult("막대 폭·간격(모듈 정수배)", PASS if widths_ok else FAIL, f"X = {x:.4f}mm"),
         CheckResult("배율 범위(80~200%)", PASS if not ean13.check_size(geo.width_mm) else FAIL,
                     f"{geo.magnification * 100:.1f}%, 너비 {geo.width_mm:.2f}mm, 바 높이 {geo.bar_height_mm:.2f}mm"),
@@ -68,20 +91,20 @@ def reread_displaylist(dl: DisplayList, dpi: int = 600) -> CheckResult:
 
     arr = image_to_numpy_gray(render_image(dl, dpi))
     found = _zxing_read(arr)
-    ok = found == [dl.barcode_value]
+    ok = _same(found, expected_values(dl))
     return CheckResult(f"재판독(렌더 {dpi}dpi)", PASS if ok else FAIL, f"판독값 {found}")
 
 
-def reread_png(path: str | Path, expected: str) -> CheckResult:
+def reread_png(path: str | Path, expected: "str | list[str]") -> CheckResult:
     import numpy as np
     from PIL import Image
 
     arr = np.asarray(Image.open(path).convert("L"))
     found = _zxing_read(arr)
-    return CheckResult("재판독(PNG 파일)", PASS if found == [expected] else FAIL, f"판독값 {found}")
+    return CheckResult("재판독(PNG 파일)", PASS if _same(found, expected) else FAIL, f"판독값 {found}")
 
 
-def reread_pdf(path: str | Path, expected: str, dpi: int = 600) -> CheckResult:
+def reread_pdf(path: str | Path, expected: "str | list[str]", dpi: int = 600) -> CheckResult:
     try:
         import pypdfium2 as pdfium
     except ImportError:
@@ -92,10 +115,10 @@ def reread_pdf(path: str | Path, expected: str, dpi: int = 600) -> CheckResult:
     img = pdf[0].render(scale=dpi / 72, grayscale=True).to_pil().convert("L")
     pdf.close()
     found = _zxing_read(np.asarray(img))
-    return CheckResult("재판독(PDF 파일)", PASS if found == [expected] else FAIL, f"판독값 {found}")
+    return CheckResult("재판독(PDF 파일)", PASS if _same(found, expected) else FAIL, f"판독값 {found}")
 
 
-def reread_svg(path: str | Path, expected: str, dpi: int = 600) -> CheckResult:
+def reread_svg(path: str | Path, expected: "str | list[str]", dpi: int = 600) -> CheckResult:
     from ..render.qt_render import _ensure_app, image_to_numpy_gray
 
     _ensure_app()
@@ -114,7 +137,7 @@ def reread_svg(path: str | Path, expected: str, dpi: int = 600) -> CheckResult:
     r.render(p, QRectF(0, 0, img.width(), img.height()))
     p.end()
     found = _zxing_read(image_to_numpy_gray(img))
-    return CheckResult("재판독(SVG 파일)", PASS if found == [expected] else FAIL, f"판독값 {found}")
+    return CheckResult("재판독(SVG 파일)", PASS if _same(found, expected) else FAIL, f"판독값 {found}")
 
 
 GS_OVERRIDE: str | None = None  # 설정 화면에서 지정한 Ghostscript 실행 파일
@@ -152,7 +175,7 @@ def render_eps_with_ghostscript(path: str | Path, dpi: int = 600, timeout: int =
         return np.asarray(Image.open(out).convert("L")).copy()
 
 
-def reread_eps(path: str | Path, expected: str) -> CheckResult:
+def reread_eps(path: str | Path, expected: "str | list[str]") -> CheckResult:
     try:
         arr = render_eps_with_ghostscript(path)
     except Exception as e:  # noqa: BLE001
@@ -160,4 +183,4 @@ def reread_eps(path: str | Path, expected: str) -> CheckResult:
     if arr is None:
         return CheckResult("재판독(EPS 파일)", UNVERIFIED, "Ghostscript가 설치되어 있지 않습니다.")
     found = _zxing_read(arr)
-    return CheckResult("재판독(EPS 파일)", PASS if found == [expected] else FAIL, f"판독값 {found}")
+    return CheckResult("재판독(EPS 파일)", PASS if _same(found, expected) else FAIL, f"판독값 {found}")
