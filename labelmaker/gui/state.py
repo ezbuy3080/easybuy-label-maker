@@ -39,7 +39,7 @@ class AppState(QObject):
         self.history: list[dict] = []
         self.eps_scans: list = []
         self.auto_english_color: bool = True  # 엑셀 불러올 때 영문색상을 한글색상에서 자동 변환
-        self.size_from_detail: bool = True  # 사이즈를 사이즈(코드) 열 대신 상세상품명 끝에서 꺼냄(상세상품명 열이 있을 때)
+        self.size_from_detail: bool = False  # 사이즈를 사이즈(코드) 열 대신 상세상품명 끝에서 꺼냄(상세상품명 열이 있을 때)
         self.color_dict_path = data_dir() / "색상사전.json"
 
     def color_dict(self) -> dict[str, str]:

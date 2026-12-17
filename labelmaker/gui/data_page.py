@@ -358,7 +358,7 @@ class DataPage(QWidget):
         if not sh or hr >= len(sh.rows):
             return
         m = auto_detect(sh.rows[hr], sh.rows[hr + 1: hr + 51],
-                        size_from_detail=getattr(self.state, "size_from_detail", True))
+                        size_from_detail=getattr(self.state, "size_from_detail", False))
         m.header_row = hr
         m.sheet = sh.name
         self._show_mapping(m, sh.rows[hr])

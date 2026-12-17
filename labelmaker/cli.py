@@ -54,8 +54,8 @@ def main(argv=None) -> int:
         s.add_argument("--set", action="append", help="빈 값 채우기 예: 판매가격=39000 (테스트용)")
         s.add_argument("--english-color", choices=["auto", "excel"], default="auto",
                        help="영문색상: auto=한글색상에서 자동 변환(기본), excel=엑셀 값 그대로")
-        s.add_argument("--size-from", choices=["detail", "column"], default="detail",
-                       help="사이즈: detail=상세상품명 끝에서(기본, 상세상품명 열이 있을 때), column=사이즈(코드) 열")
+        s.add_argument("--size-from", choices=["column", "detail"], default="column",
+                       help="사이즈: column=사이즈(코드) 열(기본), detail=상세상품명 끝에서(상세상품명 열이 있을 때)")
         if name == "generate":
             s.add_argument("-o", "--out", required=True)
             s.add_argument("--kinds", nargs="+", default=["sticker", "tag"], choices=["sticker", "tag"])

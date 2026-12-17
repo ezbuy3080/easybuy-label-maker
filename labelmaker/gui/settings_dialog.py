@@ -34,7 +34,7 @@ class AppSettings:
     ghostscript: str = ""
     autosave_sec: int = 60
     auto_english_color: bool = True
-    size_from_detail: bool = True
+    size_from_detail: bool = False  # 기본은 사이즈코드 열(사용자 선택 2026-12-17: 095가 아니라 95)
     png_cut_lines: bool = True
     cut_style: str = "spot"
     settings_rev: int = SETTINGS_REV

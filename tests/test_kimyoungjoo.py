@@ -204,3 +204,39 @@ def test_width_pct_scales_advance_and_outline():
     e.font, e.width_pct = "NanumBarunGothic Bold", 300
     dl = render_label(t, VALUES)
     assert any("장평" in m for m in dl.errors())
+
+
+KYJ_XLS = ROOT / "samples" / "ProductExcel_필드노트.xls"
+
+
+def _kyj_products(size_from_detail: bool):
+    sh = load_workbook(KYJ_XLS).sheet()
+    hr = sh.guess_header_row()
+    m = auto_detect(sh.rows[hr], sh.rows[hr + 1:], size_from_detail=size_from_detail)
+    m.header_row = hr
+    ps = products_from_sheet(sh, m)
+    validate_products(ps)
+    return ps
+
+
+def test_kyj_excel_size_default_column_95():
+    """사용자 선택(2026-12-17): 기본은 사이즈코드 열 → 95. 상세상품명 방식이면 095 + 확인 필요."""
+    ps = _kyj_products(False)
+    assert len(ps) == 25
+    assert sorted({p.get("사이즈") for p in ps}) == ["100", "105", "110", "115", "95"]
+    p = ps[0]
+    assert (p.get("브랜드"), p.get("상품명"), p.get("상품코드")) == ("김영주스포츠", "남성 필드노트 PK 카라 긴팔 티셔츠", "M8ST19")
+    assert (p.get("한글색상"), p.get("영문색상")) == ("그린", "GREEN")
+    d = _kyj_products(True)
+    assert d[0].get("사이즈") == "095"
+    assert any(i.field == "사이즈" and i.level == CHECK for i in d[0].issues)
+
+
+def test_kyj_excel_all_tags_render():
+    t = _kyj(substitute_font=not _has_malgun())
+    for p in _kyj_products(False):
+        v = p.values()
+        v["판매가격"] = "59000"
+        dl = render_label(t, v)
+        assert dl.errors() == [], (p.row_number, dl.errors())
+        assert dl.barcode_values == [p.barcode, p.barcode]
