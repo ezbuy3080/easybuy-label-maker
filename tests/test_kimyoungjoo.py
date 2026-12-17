@@ -131,21 +131,30 @@ def test_text_stroke_and_vector_logo_stroke():
     value = [it for it in dl.items if isinstance(it, PathItem) and it.element_id == "code_value"][0]
     assert value.stroke_width == 0
     logo = [it for it in dl.items if isinstance(it, PathItem) and it.element_id == "logo"]
-    assert logo and any(it.stroke_width > 0 for it in logo) and any(not it.fill for it in logo)
+    assert len(logo) == 17 and all(it.fill for it in logo)
     line = [it for it in dl.items if isinstance(it, ShapeItem) and it.element_id == "tear_line"][0]
     assert line.dash and line.role == "print"
 
 
-def test_logo_asset_from_reference_file():
+def test_logo_asset_from_user_original():
+    """로고는 사용자 원본 kim.ai(2026-12-17)의 채운 윤곽선 그대로."""
+    from labelmaker.data.logo_import import extract_vector
+    v = extract_vector(ROOT / "samples" / "logos" / "김영주스포츠 로고(kim).ai")
+    saved = json.loads((ROOT / "labelmaker" / "templates" / "assets" / "logo_kimyoungjoo.json").read_text(encoding="utf-8"))
+    assert v["width_mm"] == saved["width_mm"] and v["height_mm"] == saved["height_mm"]
+    assert len(v["paths"]) == len(saved["paths"]) == 17
+    e = load_builtin(KYJ).element("logo")
+    assert e.w / e.h == pytest.approx(saved["width_mm"] / saved["height_mm"], rel=1e-3)
+
+
+def test_reference_region_extract_with_stroke():
+    """참고 AI에서 영역만 떼어 내기(채우기+선)."""
     from labelmaker.data.logo_import import extract_vector
     src = ROOT / "samples" / "reference" / "김영주스포츠 텍바코드 폰트 및 사이즈 참고.ai"
     H = 595.276
     v = extract_vector(src, (375, H - 200, 466, H - 170))
-    saved = json.loads((ROOT / "labelmaker" / "templates" / "assets" / "logo_kimyoungjoo.json").read_text(encoding="utf-8"))
-    assert v["width_mm"] == saved["width_mm"] and v["height_mm"] == saved["height_mm"]
-    assert len(v["paths"]) == len(saved["paths"]) == 34
-    # 전체 쪽(글자가 섞임)은 벡터로 꺼내지 않는다
-    assert extract_vector(src) is None
+    assert len(v["paths"]) == 34 and sum("stroke_mm" in p for p in v["paths"]) == 17
+    assert extract_vector(src) is None  # 전체 쪽(글자가 섞임)은 벡터로 꺼내지 않는다
 
 
 def test_kyj_batch_generate(tmp_path):

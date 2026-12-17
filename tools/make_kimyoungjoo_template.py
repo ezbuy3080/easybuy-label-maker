@@ -73,7 +73,8 @@ def build() -> dict:
         {"id": "hole", "shape": "ellipse", "x": 15.75, "y": 3.65, "w": 3.5, "h": 3.5, "radius": 0.0, "radius_y": 0.0,
          "stroke": "#000000", "stroke_width": 0.2, "fill": "", "dash": "", "role": "cut",
          "visible": True, "locked": False, "name": "끈 구멍(재단선)", "type": "shape"},
-        {"id": "logo", "path": "assets/logo_kimyoungjoo.json", "x": 2.99, "y": 11.735, "w": 29.596, "h": 7.159,
+        # 로고: 사용자 원본 'kim.ai'(2026-12-17, 29.22×6.42mm 윤곽선). 참고 AI 로고와 같은 중심(17.79, 15.31mm)에 놓음
+        {"id": "logo", "path": "assets/logo_kimyoungjoo.json", "x": 3.18, "y": 12.1, "w": 29.217, "h": 6.423,
          "visible": True, "locked": False, "name": "로고(KIM YOUNG JOO SPORTS)", "type": "image"},
     ]
     for rid, label, value, baseline, lines in ROWS:
@@ -111,7 +112,7 @@ def build() -> dict:
                         "글꼴 맑은 고딕 Bold 6.7pt·장평 95%(Windows 기본 글꼴, 이 PC에 없으면 출력 차단). 항목명은 참고 파일처럼 0.35pt 외곽선으로 굵게. "
                         "바코드 2개(위·절취부), 너비 31.55mm(85%), 바 높이 10mm(가드바 제외) 단축 바코드: 사용자 확인 2026-12-17, 경고 표시. "
                         "고유번호 숫자는 참고 파일의 OCR-B 대신 나눔바른고딕(OCR-B가 설치되어 있으면 편집기에서 바꿀 수 있음). "
-                        "로고는 참고 파일의 벡터 윤곽선. 택 외곽선(모서리 가로 1.82·세로 3.58mm)·끈 구멍은 재단선."),
+                        "로고는 사용자 원본 kim.ai(2026-12-17)의 벡터 윤곽선. 택 외곽선(모서리 가로 1.82·세로 3.58mm)·끈 구멍은 재단선."),
         "schema": 1,
         "elements": els,
     }
