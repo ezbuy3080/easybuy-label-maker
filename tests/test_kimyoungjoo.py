@@ -190,3 +190,17 @@ def test_cli_tag_template_and_size_from(tmp_path, capsys):
     rc = main(["check", str(SAMPLE), "--size-from", "detail"])
     assert rc == 0
     assert "분리(size" in capsys.readouterr().out
+
+
+def test_width_pct_scales_advance_and_outline():
+    from labelmaker.layout.fonts import scaled
+    f = get_font("NanumBarunGothic Bold")
+    s = scaled(f, 95)
+    assert s.text_width_mm("판매가격", 6.7) == pytest.approx(f.text_width_mm("판매가격", 6.7) * 0.95)
+    assert scaled(f, 100) is f
+    t = Template.from_dict(load_builtin(KYJ).to_dict())
+    assert all(e.width_pct == 95.0 for e in t.elements if e.type == "text")
+    e = t.element("code_value")
+    e.font, e.width_pct = "NanumBarunGothic Bold", 300
+    dl = render_label(t, VALUES)
+    assert any("장평" in m for m in dl.errors())

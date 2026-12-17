@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 
 from ..barcode import ean13
 from ..data.products import format_price
-from .fonts import PT_TO_MM, FontNotFound, LoadedFont, get_font
+from .fonts import PT_TO_MM, FontNotFound, LoadedFont, get_font, scaled
 from .template import FIELD_RE, KNOWN_FIELDS, OPTIONAL_FIELDS, BarcodeElement, ImageElement, ShapeElement, Template, TextElement
 
 EPS = 1e-6
@@ -265,6 +265,11 @@ def layout_text(el: TextElement, values: dict[str, str], dl: DisplayList, y_over
     miss_ch = font.missing_chars(text.replace(ZWSP, ""))
     if miss_ch:
         dl.issues.append(LabelIssue("오류", el.id, f"[{label}] 글꼴에 없는 글자: {' '.join(miss_ch)}"))
+    wp = getattr(el, "width_pct", 100.0) or 100.0
+    if not 50.0 <= wp <= 200.0:
+        dl.issues.append(LabelIssue("오류", el.id, f"[{label}] 장평 {wp}%는 허용 범위(50~200%) 밖입니다."))
+        return
+    font = scaled(font, wp)
 
     def attempt(sz: float, ls: float):
         ln = wrap_text(text, font, sz, ls, el.w, el.wrap, el.first_line_indent)

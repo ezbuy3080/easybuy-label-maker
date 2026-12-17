@@ -633,6 +633,7 @@ class EditorPage(QWidget):
                      ("valign", "세로 정렬", vb),
                      ("line_spacing", "행간(배수)", self._spin(e.line_spacing, 0.5, 4, 0.05, 2)),
                      ("letter_spacing_pt", "자간", self._spin(e.letter_spacing_pt, -5, 20, 0.05, 2, " pt")),
+                     ("width_pct", "장평(가로 비율)", self._spin(e.width_pct, 50, 200, 1, 1, " %")),
                      ("wrap", "자동 줄바꿈", QCheckBox()),
                      ("max_lines", "최대 줄 수", mx),
                      ("first_line_indent", "첫 줄 들여쓰기", self._spin(e.first_line_indent, 0, 100, 0.1, 2, " mm")),

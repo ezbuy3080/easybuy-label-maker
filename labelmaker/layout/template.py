@@ -44,6 +44,7 @@ class TextElement:
     min_letter_spacing_pt: float = -0.5
     auto_shrink: bool = False  # 사용자가 명시적으로 켠 경우에만 축소
     min_size_pt: float = 6.0
+    width_pct: float = 100.0  # 장평(글자 가로 비율 %). 100 = 원래 폭
     stroke_pt: float = 0.0  # 글자 외곽선 굵기(같은 색, 0이면 없음). 항목명을 조금 더 굵게 보일 때 사용
     visible: bool = True
     locked: bool = False

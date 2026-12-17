@@ -37,13 +37,14 @@ def text(eid, content, x, y, w, h, name, align="left", max_lines=1, line_spacing
          "color": "#000000", "align": align, "valign": "top", "line_spacing": line_spacing,
          "letter_spacing_pt": 0.0, "wrap": True, "max_lines": max_lines, "first_line_indent": 0.0,
          "auto_tighten": False, "min_letter_spacing_pt": -0.5, "auto_shrink": False, "min_size_pt": 6.0,
-         "stroke_pt": 0.0, "visible": True, "locked": False, "y_after": None, "y_gap": 0.0,
+         "width_pct": 95.0, "stroke_pt": 0.0, "visible": True, "locked": False, "y_after": None, "y_gap": 0.0,
          "name": name, "type": "text"}
     d.update(kw)
     return d
 
 
-LABEL_X, LABEL_W = 2.25, 8.82  # 항목명(균등 배분) 영역
+# 참고 AI의 글자는 장평 95%(글자 행렬 6.365/6.7). 항목명(균등 배분) 영역은 참고 파일의 '판매가격' 폭에 맞춤
+LABEL_X, LABEL_W = 2.2, 9.05
 COLON_X = 11.86
 VALUE_X = 13.48  # AI 값 글자 시작 408.87pt
 VALUE_W = round(34.0 - VALUE_X, 2)  # 오른쪽 안전영역(1mm)까지
@@ -107,7 +108,7 @@ def build() -> dict:
         "border_show": False, "border_width_mm": 0.2, "safe_margin_mm": 1.0, "version": 1,
         "is_default": True, "modified": "",
         "description": ("김영주스포츠 상품택 35×110mm. 사용자 제공 '김영주스포츠 텍바코드 폰트 및 사이즈 참고.ai'(2026-12-16) 좌표 그대로. "
-                        "글꼴 맑은 고딕 Bold 6.7pt(Windows 기본 글꼴, 이 PC에 없으면 출력 차단). 항목명은 참고 파일처럼 0.35pt 외곽선으로 굵게. "
+                        "글꼴 맑은 고딕 Bold 6.7pt·장평 95%(Windows 기본 글꼴, 이 PC에 없으면 출력 차단). 항목명은 참고 파일처럼 0.35pt 외곽선으로 굵게. "
                         "바코드 2개(위·절취부), 너비 31.55mm(85%), 바 높이 10mm(가드바 제외) 단축 바코드: 사용자 확인 2026-12-17, 경고 표시. "
                         "고유번호 숫자는 참고 파일의 OCR-B 대신 나눔바른고딕(OCR-B가 설치되어 있으면 편집기에서 바꿀 수 있음). "
                         "로고는 참고 파일의 벡터 윤곽선. 택 외곽선(모서리 가로 1.82·세로 3.58mm)·끈 구멍은 재단선."),
