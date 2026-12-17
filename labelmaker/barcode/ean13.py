@@ -161,15 +161,42 @@ def check_size(width_mm: float) -> list[str]:
     return errs
 
 
-def build_geometry(code: str, width_mm: float = STD_WIDTH_MM) -> BarcodeGeometry:
-    """번호와 전체 너비(Quiet Zone 포함)로 표준 기하 구조를 만든다. 높이는 비율로 고정."""
+def standard_bar_height(width_mm: float) -> float:
+    return STD_BAR_HEIGHT_MM * magnification_for_width(width_mm)
+
+
+MIN_BAR_HEIGHT_MM = 5.0  # 단축 바코드 하한(이보다 낮으면 판독 위험이 커 출력을 막는다)
+
+
+def check_bar_height(width_mm: float, bar_height_mm: float | None) -> tuple[list[str], list[str]]:
+    """(오류, 경고). 바 높이를 지정하지 않으면 표준 비율 높이이므로 문제 없음."""
+    if bar_height_mm is None:
+        return [], []
+    std = standard_bar_height(width_mm)
+    if bar_height_mm < MIN_BAR_HEIGHT_MM - 1e-9:
+        return [f"바 높이 {bar_height_mm:.2f}mm는 허용 하한 {MIN_BAR_HEIGHT_MM:.1f}mm보다 낮습니다."], []
+    if bar_height_mm > std * 1.5 + 1e-9:
+        return [f"바 높이 {bar_height_mm:.2f}mm가 표준 비율 높이({std:.2f}mm)보다 지나치게 높습니다."], []
+    if bar_height_mm < std - 0.005:
+        return [], [f"단축 바코드: 바 높이 {bar_height_mm:.2f}mm(표준 비율 {std:.2f}mm의 {bar_height_mm / std * 100:.0f}%). "
+                    "시험 인쇄 후 실제 스캐너 판독을 확인하세요."]
+    return [], []
+
+
+def build_geometry(code: str, width_mm: float = STD_WIDTH_MM, bar_height_mm: float | None = None) -> BarcodeGeometry:
+    """번호와 전체 너비(Quiet Zone 포함)로 표준 기하 구조를 만든다.
+    높이는 기본적으로 비율로 고정. bar_height_mm를 주면(템플릿에서 사용자 확인한 단축 높이) 바 높이만 바꾸고
+    막대 폭·간격·가드바 연장(5X)·Quiet Zone·숫자 배치는 그대로 표준을 따른다."""
     size_errs = check_size(width_mm)
     if size_errs:
         raise BarcodeError(" / ".join(size_errs))
+    h_errs, _w = check_bar_height(width_mm, bar_height_mm)
+    if h_errs:
+        raise BarcodeError(" / ".join(h_errs))
     bits = encode_modules(code)
     m = magnification_for_width(width_mm)
     x = STD_X_MM * m
-    bar_h = STD_BAR_HEIGHT_MM * m
+    bar_h = STD_BAR_HEIGHT_MM * m if bar_height_mm is None else float(bar_height_mm)
     guard_h = bar_h + GUARD_EXTENSION_MODULES * x
     geo = BarcodeGeometry(
         code=code, magnification=m, x_dim_mm=x, bar_height_mm=bar_h, guard_height_mm=guard_h,

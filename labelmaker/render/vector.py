@@ -55,7 +55,12 @@ def to_svg(dl: DisplayList, title: str = "") -> str:
                     d.append("Z")
                 else:
                     d.append(op[0] + " ".join(_f(v) for v in op[1:]))
-            out.append(f'<path d="{"".join(d)}" fill="{it.color}" fill-rule="{"evenodd" if it.evenodd else "nonzero"}"/>')
+            stroke = ""
+            if it.stroke_width > 0:
+                stroke = (f' stroke="{it.stroke_color or it.color}" stroke-width="{_f(it.stroke_width)}" '
+                          f'stroke-linejoin="miter" stroke-miterlimit="10" stroke-linecap="butt"')
+            fill = it.color if it.fill else "none"
+            out.append(f'<path d="{"".join(d)}" fill="{fill}" fill-rule="{"evenodd" if it.evenodd else "nonzero"}"{stroke}/>')
         elif isinstance(it, ShapeItem):
             if it.role == "guide":
                 continue
@@ -64,6 +69,8 @@ def to_svg(dl: DisplayList, title: str = "") -> str:
                            f'stroke-width="{_f(CUT_LINE_MM)}"/></g>')
             else:
                 stroke = f' stroke="{it.stroke}" stroke-width="{_f(it.stroke_width)}"' if it.stroke else ""
+                if it.stroke and it.dash:
+                    stroke += f' stroke-dasharray="{" ".join(_f(d) for d in it.dash)}"'
                 out.append(f'<path d="{_svg_d(it.ops)}" fill="{it.fill or "none"}"{stroke}/>')
         elif isinstance(it, ImageItem):
             import base64
@@ -105,6 +112,12 @@ def draw_on_reportlab(c, dl: DisplayList, ox_pt: float = 0.0, oy_pt: float = 0.0
             c.rect(X(it.x), Y(it.y + it.h), it.w * MM_TO_PT, it.h * MM_TO_PT, fill=1, stroke=0)
         elif isinstance(it, PathItem):
             c.setFillColorRGB(*_hex_to_rgb(it.color))
+            if it.stroke_width > 0:
+                c.setStrokeColorRGB(*_hex_to_rgb(it.stroke_color or it.color))
+                c.setLineWidth(it.stroke_width * MM_TO_PT)
+                c.setLineJoin(0)
+                c.setLineCap(0)
+                c.setMiterLimit(10)
             p = c.beginPath()
             for op in it.ops:
                 if op[0] == "M":
@@ -115,7 +128,8 @@ def draw_on_reportlab(c, dl: DisplayList, ox_pt: float = 0.0, oy_pt: float = 0.0
                     p.curveTo(X(op[1]), Y(op[2]), X(op[3]), Y(op[4]), X(op[5]), Y(op[6]))
                 elif op[0] == "Z":
                     p.close()
-            c.drawPath(p, fill=1, stroke=0, fillMode=1 if it.evenodd else 0)  # 0 = nonzero winding, 1 = even-odd
+            c.drawPath(p, fill=1 if it.fill else 0, stroke=1 if it.stroke_width > 0 else 0,
+                       fillMode=1 if it.evenodd else 0)  # 0 = nonzero winding, 1 = even-odd
         elif isinstance(it, ShapeItem):
             if it.role == "guide":
                 continue
@@ -139,10 +153,15 @@ def draw_on_reportlab(c, dl: DisplayList, ox_pt: float = 0.0, oy_pt: float = 0.0
             else:
                 if it.fill:
                     c.setFillColorRGB(*_hex_to_rgb(it.fill))
+                c.saveState()
                 if it.stroke:
                     c.setStrokeColorRGB(*_hex_to_rgb(it.stroke))
                     c.setLineWidth(it.stroke_width * MM_TO_PT)
+                    if it.dash:
+                        c.setLineCap(0)
+                        c.setDash([d * MM_TO_PT for d in it.dash], 0)
                 c.drawPath(p, fill=1 if it.fill else 0, stroke=1 if it.stroke else 0, fillMode=0)
+                c.restoreState()
         elif isinstance(it, ImageItem):
             c.drawImage(it.path, X(it.x), Y(it.y + it.h), it.w * MM_TO_PT, it.h * MM_TO_PT,
                         preserveAspectRatio=True, mask="auto")
@@ -207,7 +226,15 @@ def to_eps(dl: DisplayList, title: str = "") -> str:
                     body.append(" ".join(line)); line = []
             if line:
                 body.append(" ".join(line))
-            body.append("eofill" if it.evenodd else "fill")
+            fill_op = "eofill" if it.evenodd else "fill"
+            if it.stroke_width > 0:
+                sc = "%s %s %s setrgbcolor" % tuple(_f(v) for v in _hex_to_rgb(it.stroke_color or it.color))
+                stroke_op = f"{sc} {_f(it.stroke_width)} setlinewidth 0 setlinejoin 0 setlinecap 10 setmiterlimit stroke"
+                body.append(f"gsave {fill_op} grestore {stroke_op}" if it.fill else stroke_op)
+            elif it.fill:
+                body.append(fill_op)
+            else:
+                body.append("newpath")
         elif isinstance(it, ShapeItem):
             if it.role == "guide":
                 continue
@@ -221,7 +248,8 @@ def to_eps(dl: DisplayList, title: str = "") -> str:
                     body.append(f"newpath {path} fill")
                 if it.stroke:
                     body.append("%s %s %s setrgbcolor" % tuple(_f(v) for v in _hex_to_rgb(it.stroke)))
-                    body.append(f"{_f(it.stroke_width)} setlinewidth newpath {path} stroke")
+                    dash = f"[{' '.join(_f(d) for d in it.dash)}] 0 setdash 0 setlinecap " if it.dash else ""
+                    body.append(f"gsave {dash}{_f(it.stroke_width)} setlinewidth newpath {path} stroke grestore")
         elif isinstance(it, ImageItem):
             body.extend(_eps_image(it))
     tail = ["grestore", "showpage", "%%Trailer", "%%EOF"]

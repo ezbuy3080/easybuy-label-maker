@@ -212,3 +212,23 @@ def test_old_saved_paper_migrates_to_fit(app, tmp_path):
     s = AppSettings(paper="A4")
     s.save(qs)
     assert AppSettings.load(qs).paper == "A4"  # 새 버전에서 직접 고른 값은 유지
+
+
+def test_kimyoungjoo_template_in_editor(app, tmp_path):
+    """김영주스포츠 템플릿: 편집기에서 열기, 요소별 속성 패널(바 높이·글자 외곽선·점선·세로 반지름), 바 높이 0 = 표준."""
+    from labelmaker.gui.app import MainWindow
+    from labelmaker.gui.state import AppState
+
+    st = AppState(tmp_path / "tpl")
+    w = MainWindow(st)
+    ed = w.editor_page
+    ed._load_template("김영주스포츠_상품택_35x110")
+    assert ed.template.name == "김영주스포츠_상품택_35x110"
+    for eid in ("barcode", "code_label", "tear_line", "outline", "logo"):
+        ed.canvas.select([eid])
+        ed._build_props()
+    ed._change("바 높이", lambda: setattr(ed.template.element("barcode"), "bar_height_mm", 0.0))
+    from labelmaker.layout.engine import render_label
+    dl = render_label(ed.template, {"바코드번호": "8800428132503"})
+    geo = [g for i, _v, g in dl.barcodes if i == "barcode"][0]
+    assert geo.bar_height_mm == pytest.approx(22.85 * 31.55 / 37.29)

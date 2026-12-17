@@ -357,7 +357,8 @@ class DataPage(QWidget):
         hr = self.header_row.value() - 1
         if not sh or hr >= len(sh.rows):
             return
-        m = auto_detect(sh.rows[hr], sh.rows[hr + 1: hr + 51])
+        m = auto_detect(sh.rows[hr], sh.rows[hr + 1: hr + 51],
+                        size_from_detail=getattr(self.state, "size_from_detail", False))
         m.header_row = hr
         m.sheet = sh.name
         self._show_mapping(m, sh.rows[hr])
@@ -365,6 +366,9 @@ class DataPage(QWidget):
 
     def _show_mapping(self, m: Mapping, headers: list[str]):
         cols = [""] + [h for h in headers if h.strip()]
+        sz = m.fields.get("사이즈")
+        # 상세상품명에서 사이즈를 꺼낼 때 비교용 사이즈 열(화면에는 분리할 열만 보이므로 따로 보관)
+        self._size_compare = (sz.column, sz.after_delimiter) if sz and sz.split_from and sz.column else None
         for r, f in enumerate(FIELDS):
             src = m.fields.get(f, FieldSource())
             self.map_table.setCellWidget(r, 0, QLabel(f))
@@ -382,7 +386,7 @@ class DataPage(QWidget):
                 delim.setText(src.after_delimiter or "")
             else:
                 how.setCurrentIndex(2)
-            if f not in ("상품명", "상품코드", "한글색상"):
+            if f not in ("상품명", "상품코드", "한글색상", "사이즈"):
                 how.model().item(1).setEnabled(False)
             self.map_table.setCellWidget(r, 1, how)
             self.map_table.setCellWidget(r, 2, col)
@@ -390,7 +394,7 @@ class DataPage(QWidget):
 
     def current_mapping(self) -> Mapping:
         m = Mapping(sheet=self.sheet.currentText(), header_row=self.header_row.value() - 1)
-        part = {"상품명": "name", "상품코드": "code", "한글색상": "color"}
+        part = {"상품명": "name", "상품코드": "code", "한글색상": "color", "사이즈": "size"}
         for r, f in enumerate(FIELDS):
             how = self.map_table.cellWidget(r, 1).currentIndex()
             col = self.map_table.cellWidget(r, 2).currentText()
@@ -399,6 +403,9 @@ class DataPage(QWidget):
                 continue
             if how == 1:
                 m.fields[f] = FieldSource(split_from=col, part=part[f])
+                cmp_ = getattr(self, "_size_compare", None)
+                if f == "사이즈" and cmp_:
+                    m.fields[f].column, m.fields[f].after_delimiter = cmp_
             else:
                 m.fields[f] = FieldSource(column=col, after_delimiter=delim)
         return m

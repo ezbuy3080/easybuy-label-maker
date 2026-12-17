@@ -171,6 +171,55 @@ class LoadedFont:
         return w + letter_spacing_pt * PT_TO_MM * (len(text) - 1)
 
 
+class ScaledFont:
+    """장평(가로 비율)을 적용한 글꼴: 글자 폭과 윤곽선의 x만 k배. 높이·기준선은 그대로."""
+
+    def __init__(self, base: LoadedFont, k: float):
+        self.base, self.k = base, k
+        self.info, self.upm = base.info, base.upm
+        self.ascent, self.descent, self.cap_height = base.ascent, base.descent, base.cap_height
+        self._cache: dict[str, list[tuple]] = {}
+
+    def has_char(self, ch: str) -> bool:
+        return self.base.has_char(ch)
+
+    def missing_chars(self, text: str) -> list[str]:
+        return self.base.missing_chars(text)
+
+    def advance(self, ch: str) -> float:
+        return self.base.advance(ch) * self.k
+
+    def outline(self, ch: str) -> list[tuple]:
+        if ch not in self._cache:
+            out = []
+            for op in self.base.outline(ch):
+                if op[0] == "Z":
+                    out.append(op)
+                else:
+                    pts = list(op[1:])
+                    for i in range(0, len(pts), 2):
+                        pts[i] *= self.k
+                    out.append((op[0], *pts))
+            self._cache[ch] = out
+        return self._cache[ch]
+
+    def scale(self, size_pt: float) -> float:
+        return self.base.scale(size_pt)
+
+    def text_width_mm(self, text: str, size_pt: float, letter_spacing_pt: float = 0.0) -> float:
+        if not text:
+            return 0.0
+        w = sum(self.advance(c) for c in text) * self.scale(size_pt)
+        return w + letter_spacing_pt * PT_TO_MM * (len(text) - 1)
+
+
+def scaled(font: LoadedFont, width_pct: float):
+    """장평이 100%면 원래 글꼴, 아니면 ScaledFont."""
+    if abs(width_pct - 100.0) < 1e-9:
+        return font
+    return ScaledFont(font, width_pct / 100.0)
+
+
 @lru_cache(maxsize=32)
 def _load(name: str) -> LoadedFont:
     reg = registry()

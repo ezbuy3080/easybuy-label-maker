@@ -44,6 +44,8 @@ class TextElement:
     min_letter_spacing_pt: float = -0.5
     auto_shrink: bool = False  # 사용자가 명시적으로 켠 경우에만 축소
     min_size_pt: float = 6.0
+    width_pct: float = 100.0  # 장평(글자 가로 비율 %). 100 = 원래 폭
+    stroke_pt: float = 0.0  # 글자 외곽선 굵기(같은 색, 0이면 없음). 항목명을 조금 더 굵게 보일 때 사용
     visible: bool = True
     locked: bool = False
     y_after: str | None = None  # 이 요소의 y = 참조 요소 실제 글줄 아래 + y_gap
@@ -64,6 +66,9 @@ class BarcodeElement:
     content: str = "{바코드번호}"
     digit_font: str = "NanumBarunGothic"
     digit_size_pt: float = 7.7
+    # 바 높이(가드바 제외, mm). None이면 표준 비율 높이(22.85mm × 배율).
+    # 표준보다 낮게 지정하면(단축 바코드) 경고를 표시한다. 막대 폭·간격·가드바·Quiet Zone은 그대로 표준.
+    bar_height_mm: float | None = None
     color: str = "#000000"
     visible: bool = True
     locked: bool = False  # 위치 잠금(편집기). 막대 구조는 항상 엔진이 보호
@@ -105,9 +110,11 @@ class ShapeElement:
     w: float = 10.0
     h: float = 10.0
     radius: float = 2.0  # rounded: 모서리 반지름, arch: 위쪽 반지름(0이면 폭의 절반 = 반원)
+    radius_y: float = 0.0  # rounded: 모서리 세로 반지름(0이면 radius와 같음 = 원형 모서리)
     stroke: str = "#000000"  # 빈 값이면 선 없음
     stroke_width: float = 0.2  # mm
     fill: str = ""  # 빈 값이면 채우지 않음
+    dash: str = ""  # 점선 '선 길이 간격'(mm, 예: "0.69 0.35"). 비우면 실선
     role: str = "print"
     visible: bool = True
     locked: bool = False

@@ -195,7 +195,9 @@ def verify_page(lay: "SheetLayout", page: list[Placement], opts: SheetOptions, d
     from ..render.qt_render import image_to_numpy_gray, render_image
     from ..verify.reread import _zxing_read
 
-    want = Counter(pl.dl.barcode_value for pl in page if pl.dl.barcode_value)
+    from ..verify.reread import expected_values
+
+    want = Counter(v for pl in page for v in expected_values(pl.dl))
     got: Counter = Counter()
     # 줄(같은 y)마다 잘라서 읽는다: 큰 실제 크기 용지도 메모리를 적게 쓰고, 좌표는 그대로(이동만)
     for y in sorted({pl.y for pl in page}):

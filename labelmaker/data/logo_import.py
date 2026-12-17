@@ -38,10 +38,12 @@ def load_vector_logo(path: str | Path) -> dict:
     return _VCACHE[key]
 
 
-def extract_vector(src: str | Path) -> dict | None:
-    """PDF 호환 AI·PDF의 첫 쪽이 채운 경로(벡터)로만 되어 있으면 윤곽선을 mm 좌표(그림 영역 좌측 상단 원점, y 아래쪽)로 꺼낸다.
-    글자·이미지·선(stroke)이 섞여 있으면 None(이 경우 고해상도 PNG로 처리)."""
+def extract_vector(src: str | Path, region_pt: tuple[float, float, float, float] | None = None) -> dict | None:
+    """PDF 호환 AI·PDF의 첫 쪽이 경로(벡터)로만 되어 있으면 윤곽선을 mm 좌표(그림 영역 좌측 상단 원점, y 아래쪽)로 꺼낸다.
+    채우기와 선(stroke, 각진 이음·평평한 끝)을 모두 지원한다. 글자·이미지가 섞여 있으면 None(고해상도 PNG로 처리).
+    region_pt=(왼, 아래, 오른, 위) PDF 좌표(pt)를 주면 그 안에 완전히 들어가는 경로만 꺼낸다(참고 파일에서 로고만 떼어 낼 때)."""
     import ctypes as C
+    import math
 
     import pypdfium2 as pdfium
     import pypdfium2.raw as raw
@@ -51,11 +53,18 @@ def extract_vector(src: str | Path) -> dict | None:
     try:
         page = doc[0]
         objs = list(page.get_objects(max_depth=10))
+        if region_pt is not None:
+            rl, rb, rr, rt = region_pt
+
+            def inside(o):
+                l_, b_, r_, t_ = o.get_bounds()
+                return l_ >= rl and b_ >= rb and r_ <= rr and t_ <= rt
+            objs = [o for o in objs if o.type != raw.FPDF_PAGEOBJ_FORM and inside(o)]
         if not objs or any(o.type != raw.FPDF_PAGEOBJ_PATH for o in objs):
             return None
         if any(o.level > 0 for o in objs):  # 폼 안의 경로는 부모 변환까지 계산해야 하므로 PNG로 처리
             return None
-        boxes = [o.get_bounds() for o in objs]
+        boxes = [o.get_bounds() for o in objs]  # 선 굵기 포함
         l, b = min(x[0] for x in boxes), min(x[1] for x in boxes)
         r, t = max(x[2] for x in boxes), max(x[3] for x in boxes)
         paths = []
@@ -63,14 +72,29 @@ def extract_vector(src: str | Path) -> dict | None:
             h = o.raw
             fm, st = C.c_int(), C.c_int()
             raw.FPDFPath_GetDrawMode(h, C.byref(fm), C.byref(st))
+            stroke_w = 0.0
+            stroke_col = ""
             if st.value:
-                return None  # 선(stroke) 로고는 굵기 변환이 필요하므로 PNG로 처리
-            if fm.value == 0:
-                continue  # 채우지 않는 경로(클리핑·보이지 않음)
-            R, G, B, A = (C.c_uint() for _ in range(4))
-            raw.FPDFPageObj_GetFillColor(h, C.byref(R), C.byref(G), C.byref(B), C.byref(A))
-            if A.value == 0:
-                continue
+                if raw.FPDFPageObj_GetLineJoin(h) != 0 or raw.FPDFPageObj_GetLineCap(h) != 0:
+                    return None  # 둥근 이음·끝은 그대로 옮기지 않고 PNG로 처리
+                w = C.c_float()
+                raw.FPDFPageObj_GetStrokeWidth(h, C.byref(w))
+                R, G, B, A = (C.c_uint() for _ in range(4))
+                raw.FPDFPageObj_GetStrokeColor(h, C.byref(R), C.byref(G), C.byref(B), C.byref(A))
+                if A.value and w.value > 0:
+                    a, bb, c, d, _e, _f = o.get_matrix().get()
+                    stroke_w = w.value * math.sqrt(abs(a * d - bb * c)) * PT
+                    stroke_col = "#%02X%02X%02X" % (R.value, G.value, B.value)
+            fill_on = fm.value != 0
+            fill_col = ""
+            if fill_on:
+                R, G, B, A = (C.c_uint() for _ in range(4))
+                raw.FPDFPageObj_GetFillColor(h, C.byref(R), C.byref(G), C.byref(B), C.byref(A))
+                if A.value == 0:
+                    fill_on = False
+                fill_col = "#%02X%02X%02X" % (R.value, G.value, B.value)
+            if not fill_on and not stroke_w:
+                continue  # 보이지 않는 경로(클리핑 등)
             a, bb, c, d, e, f = o.get_matrix().get()
 
             def tr(x, y):
@@ -98,8 +122,14 @@ def extract_vector(src: str | Path) -> dict | None:
                 if raw.FPDFPathSegment_GetClose(seg):
                     ops.append(("Z",))
             if ops:
-                paths.append({"ops": ops, "color": "#%02X%02X%02X" % (R.value, G.value, B.value),
-                              "evenodd": fm.value == raw.FPDF_FILLMODE_ALTERNATE})
+                item = {"ops": ops, "color": fill_col or stroke_col,
+                        "evenodd": fm.value == raw.FPDF_FILLMODE_ALTERNATE}
+                if not fill_on:
+                    item["fill"] = False
+                if stroke_w:
+                    item["stroke_mm"] = round(stroke_w, 4)
+                    item["stroke"] = stroke_col
+                paths.append(item)
         if not paths:
             return None
         return {"kind": "vector_logo", "source": Path(src).name, "width_mm": round((r - l) * PT, 4),

@@ -39,7 +39,8 @@ class FieldSource:
 
     def describe(self) -> str:
         if self.split_from:
-            return f"'{self.split_from}' 분리({self.part})"
+            extra = f", '{self.column}' 열과 비교" if self.column else ""
+            return f"'{self.split_from}' 분리({self.part}{extra})"
         if self.column:
             d = f" ('{self.after_delimiter}' 뒤)" if self.after_delimiter else ""
             return f"'{self.column}'{d}"
@@ -76,8 +77,12 @@ def _norm(s: str) -> str:
     return re.sub(r"[\s_\-()]", "", s).lower()
 
 
-def auto_detect(headers: list[str], sample_rows: list[list[str]] | None = None) -> Mapping:
-    """헤더 이름(과 일부 데이터 행)으로 매핑을 추정한다. 결과는 화면에서 사용자가 확인·수정한다."""
+def auto_detect(headers: list[str], sample_rows: list[list[str]] | None = None,
+                size_from_detail: bool = False) -> Mapping:
+    """헤더 이름(과 일부 데이터 행)으로 매핑을 추정한다. 결과는 화면에서 사용자가 확인·수정한다.
+
+    size_from_detail: 상세상품명 열이 있으면 사이즈를 사이즈(코드) 열이 아니라 상세상품명 끝에서 꺼낸다.
+    이때 사이즈 열은 비교용으로만 남겨, 값이 다르면 '확인 필요'로 알려 준다."""
     normed = {_norm(h): h for h in headers if h.strip()}
     m = Mapping()
     detail = next((normed[_norm(c)] for c in DETAIL_NAME_COLUMNS if _norm(c) in normed), None)
@@ -110,6 +115,11 @@ def auto_detect(headers: list[str], sample_rows: list[list[str]] | None = None) 
                 if vals and all(delim in v for v in vals):
                     src.after_delimiter = delim
                     break
+    if size_from_detail and detail:
+        old = m.fields.get("사이즈")
+        m.fields["사이즈"] = FieldSource(column=old.column if old else None,
+                                       after_delimiter=old.after_delimiter if old else None,
+                                       split_from=detail, part="size")
     return m
 
 

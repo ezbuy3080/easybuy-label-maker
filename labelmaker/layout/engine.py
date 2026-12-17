@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 
 from ..barcode import ean13
 from ..data.products import format_price
-from .fonts import PT_TO_MM, FontNotFound, LoadedFont, get_font
+from .fonts import PT_TO_MM, FontNotFound, LoadedFont, get_font, scaled
 from .template import FIELD_RE, KNOWN_FIELDS, OPTIONAL_FIELDS, BarcodeElement, ImageElement, ShapeElement, Template, TextElement
 
 EPS = 1e-6
@@ -51,6 +51,9 @@ class PathItem:
     color: str = "#000000"
     element_id: str = ""
     evenodd: bool = False  # 채우기 규칙(기본 nonzero). 벡터 로고에서 사용
+    fill: bool = True  # False면 선만(벡터 로고의 선 경로)
+    stroke_width: float = 0.0  # mm. >0이면 같은 색(stroke_color가 있으면 그 색)으로 외곽선(각진 이음, 평평한 끝)
+    stroke_color: str = ""
 
 
 @dataclass
@@ -95,6 +98,7 @@ class ShapeItem:
     stroke_width: float = 0.0
     role: str = "print"
     element_id: str = ""
+    dash: tuple = ()  # 점선(선 길이, 간격, …) mm. 빈 값이면 실선
 
 
 @dataclass
@@ -122,8 +126,13 @@ class DisplayList:
     items: list = field(default_factory=list)
     layouts: dict[str, ElementLayout] = field(default_factory=dict)
     issues: list[LabelIssue] = field(default_factory=list)
-    barcode_value: str = ""
+    barcode_value: str = ""  # 첫 번째 바코드(호환용)
     barcode_geometry: ean13.BarcodeGeometry | None = None
+    barcodes: list = field(default_factory=list)  # [(요소 id, 번호, BarcodeGeometry)] 라벨 안 모든 바코드
+
+    @property
+    def barcode_values(self) -> list[str]:
+        return [v for _i, v, _g in self.barcodes]
 
     @property
     def ok(self) -> bool:
@@ -256,6 +265,11 @@ def layout_text(el: TextElement, values: dict[str, str], dl: DisplayList, y_over
     miss_ch = font.missing_chars(text.replace(ZWSP, ""))
     if miss_ch:
         dl.issues.append(LabelIssue("오류", el.id, f"[{label}] 글꼴에 없는 글자: {' '.join(miss_ch)}"))
+    wp = getattr(el, "width_pct", 100.0) or 100.0
+    if not 50.0 <= wp <= 200.0:
+        dl.issues.append(LabelIssue("오류", el.id, f"[{label}] 장평 {wp}%는 허용 범위(50~200%) 밖입니다."))
+        return
+    font = scaled(font, wp)
 
     def attempt(sz: float, ls: float):
         ln = wrap_text(text, font, sz, ls, el.w, el.wrap, el.first_line_indent)
@@ -328,7 +342,10 @@ def layout_text(el: TextElement, values: dict[str, str], dl: DisplayList, y_over
             lay.ink.append(bounds)
     lay.text_bottom = top + block_h
     if all_ops:
-        dl.items.append(PathItem(all_ops, el.color, el.id))
+        sw = max(0.0, el.stroke_pt) * PT_TO_MM
+        if sw:
+            lay.ink = [Rect(r.x - sw / 2, r.y - sw / 2, r.w + sw, r.h + sw) for r in lay.ink]
+        dl.items.append(PathItem(all_ops, el.color, el.id, stroke_width=sw))
 
 
 # ---------------------------------------------------------------- 바코드
@@ -336,20 +353,26 @@ def layout_text(el: TextElement, values: dict[str, str], dl: DisplayList, y_over
 def layout_barcode(el: BarcodeElement, values: dict[str, str], dl: DisplayList) -> None:
     label = el.name or el.id
     code, missing = substitute(el.content, values)
-    total_h_guess = ean13.STD_BAR_HEIGHT_MM * ean13.magnification_for_width(el.width_mm) * 1.15
+    total_h_guess = (el.bar_height_mm or ean13.standard_bar_height(el.width_mm)) * 1.15
     lay = ElementLayout(el.id, Rect(el.x, el.y, el.width_mm, total_h_guess))
     dl.layouts[el.id] = lay
     if missing:
         dl.issues.append(LabelIssue("오류", el.id, f"[{label}] 바코드 번호 누락"))
         return
-    errs = ean13.validate(code) + ean13.check_size(el.width_mm)
+    bar_h = el.bar_height_mm or None  # 0 또는 비움 = 표준 비율 높이
+    h_errs, h_warns = ean13.check_bar_height(el.width_mm, bar_h)
+    errs = ean13.validate(code) + ean13.check_size(el.width_mm) + h_errs
     if errs:
         for e in errs:
             dl.issues.append(LabelIssue("오류", el.id, f"[{label}] {e}"))
         return
-    geo = ean13.build_geometry(code, el.width_mm)
-    dl.barcode_value = code
-    dl.barcode_geometry = geo
+    for w in h_warns:
+        dl.issues.append(LabelIssue("경고", el.id, f"[{label}] {w}"))
+    geo = ean13.build_geometry(code, el.width_mm, bar_h)
+    if dl.barcode_geometry is None:
+        dl.barcode_value = code
+        dl.barcode_geometry = geo
+    dl.barcodes.append((el.id, code, geo))
     for b in geo.bars:
         dl.items.append(BarItem(el.x + b.x_mm, el.y, b.width_mm, b.height_mm, el.color, el.id))
     try:
@@ -414,7 +437,9 @@ def layout_image(el: ImageElement, dl: DisplayList) -> None:
         for pth in v["paths"]:
             ops = [op if op[0] == "Z" else (op[0], *[(ox + c * sc) if i % 2 == 0 else (oy + c * sc)
                                                     for i, c in enumerate(op[1:])]) for op in pth["ops"]]
-            dl.items.append(PathItem(ops, pth["color"], el.id, pth.get("evenodd", False)))
+            dl.items.append(PathItem(ops, pth["color"], el.id, pth.get("evenodd", False),
+                                     fill=pth.get("fill", True), stroke_width=pth.get("stroke_mm", 0.0) * sc,
+                                     stroke_color=pth.get("stroke", "")))
         return
     dl.items.append(ImageItem(path, el.x, el.y, el.w, el.h, el.id))
 
@@ -445,6 +470,31 @@ def rrect_ops(x: float, y: float, w: float, h: float, rtl: float, rtr: float, rb
     return ops
 
 
+def rrect_ops_xy(x: float, y: float, w: float, h: float, rx: float, ry: float) -> list[tuple]:
+    """네 모서리가 같은 타원 모서리(가로 반지름 rx, 세로 반지름 ry)인 둥근 사각형."""
+    rx, ry = max(0.0, min(rx, w / 2)), max(0.0, min(ry, h / 2))
+    kx, ky = K_ARC * rx, K_ARC * ry
+    return [("M", x + rx, y), ("L", x + w - rx, y),
+            ("C", x + w - rx + kx, y, x + w, y + ry - ky, x + w, y + ry), ("L", x + w, y + h - ry),
+            ("C", x + w, y + h - ry + ky, x + w - rx + kx, y + h, x + w - rx, y + h), ("L", x + rx, y + h),
+            ("C", x + rx - kx, y + h, x, y + h - ry + ky, x, y + h - ry), ("L", x, y + ry),
+            ("C", x, y + ry - ky, x + rx - kx, y, x + rx, y), ("Z",)]
+
+
+def parse_dash(text: str) -> tuple[float, ...] | None:
+    """'0.69 0.35' → (0.69, 0.35). 비우면 (). 잘못된 값이면 None."""
+    parts = (text or "").replace(",", " ").split()
+    if not parts:
+        return ()
+    try:
+        vals = tuple(float(v) for v in parts)
+    except ValueError:
+        return None
+    if any(v < 0 for v in vals) or not any(v > 0 for v in vals):
+        return None
+    return vals if len(vals) % 2 == 0 else vals * 2
+
+
 def ellipse_ops(x: float, y: float, w: float, h: float) -> list[tuple]:
     rx, ry, cx, cy, k = w / 2, h / 2, x + w / 2, y + h / 2, K_ARC
     return [("M", cx + rx, cy),
@@ -457,6 +507,9 @@ def ellipse_ops(x: float, y: float, w: float, h: float) -> list[tuple]:
 def shape_ops(el: ShapeElement) -> list[tuple]:
     x, y, w, h, r = el.x, el.y, el.w, el.h, el.radius
     if el.shape == "rounded":
+        ry = getattr(el, "radius_y", 0.0) or 0.0
+        if ry > 0 and abs(ry - r) > 1e-9:
+            return rrect_ops_xy(x, y, w, h, r, ry)
         return rrect_ops(x, y, w, h, r, r, r, r)
     if el.shape == "arch":
         ra = r if r > 0 else w / 2
@@ -489,7 +542,11 @@ def layout_shape(el: ShapeElement, dl: DisplayList, label_w: float, label_h: flo
         lay.ink = [box]  # 채운 도형은 다른 요소(특히 바코드)와 겹치면 안 됨
     elif el.role != "guide" and not box.inside(Rect(0, 0, label_w, label_h), tol=1e-6):
         dl.issues.append(LabelIssue("오류", el.id, f"[{name}] 라벨 밖으로 나갑니다."))
-    dl.items.append(ShapeItem(shape_ops(el), fill, stroke, el.stroke_width, el.role, el.id))
+    dash = parse_dash(getattr(el, "dash", ""))
+    if dash is None:
+        dl.issues.append(LabelIssue("오류", el.id, f"[{name}] 점선 값을 읽을 수 없습니다: '{el.dash}' (예: 0.7 0.35)"))
+        dash = ()
+    dl.items.append(ShapeItem(shape_ops(el), fill, stroke, el.stroke_width, el.role, el.id, dash))
 
 
 # ---------------------------------------------------------------- 전체

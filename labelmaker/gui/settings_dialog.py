@@ -34,6 +34,7 @@ class AppSettings:
     ghostscript: str = ""
     autosave_sec: int = 60
     auto_english_color: bool = True
+    size_from_detail: bool = False  # 기본은 사이즈코드 열(사용자 선택 2026-12-17: 095가 아니라 95)
     png_cut_lines: bool = True
     cut_style: str = "spot"
     settings_rev: int = SETTINGS_REV
@@ -207,6 +208,11 @@ class SettingsDialog(QDialog):
         self.auto_en = QCheckBox("엑셀을 불러올 때 영문색상을 한글색상에서 자동 변환 (예: 웜그레이 → WARM GRAY)")
         self.auto_en.setChecked(s.auto_english_color)
         f.addRow("영문색상", self.auto_en)
+        self.size_detail = QCheckBox("사이즈를 사이즈(코드) 열 대신 상세상품명 끝에서 가져오기 (예: '…(M8ST25) 네이비 110' → 110)")
+        self.size_detail.setChecked(s.size_from_detail)
+        self.size_detail.setToolTip("상세상품명 열이 있는 엑셀에만 적용됩니다. 사이즈 열과 값이 다르면 '확인 필요'로 표시합니다.\n"
+                                    "다음에 엑셀을 불러오거나 시트·헤더 행을 바꿀 때 적용되며, 데이터 화면의 열 연결에서 언제든 바꿀 수 있습니다.")
+        f.addRow("사이즈", self.size_detail)
         if color_dict_path is not None:
             bd = QPushButton("색상 사전 편집…")
             bd.clicked.connect(lambda: ColorDictDialog(self, color_dict_path).exec())
@@ -241,5 +247,6 @@ class SettingsDialog(QDialog):
                            sticker_template=self.tpl["sticker"].currentText() or self.s.sticker_template,
                            tag_template=self.tpl["tag"].currentText() or self.s.tag_template,
                            ghostscript=self.gs.text().strip(), autosave_sec=self.auto.value(),
-                           auto_english_color=self.auto_en.isChecked(), png_cut_lines=self.png_cut.isChecked(),
+                           auto_english_color=self.auto_en.isChecked(), size_from_detail=self.size_detail.isChecked(),
+                           png_cut_lines=self.png_cut.isChecked(),
                            cut_style=self.cut_style.currentData())
